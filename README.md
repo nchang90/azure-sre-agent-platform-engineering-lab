@@ -1,0 +1,52 @@
+# Azure SRE Agent - Platform Engineering Lab
+
+Hands-on Azure SRE Agent lab with four progressive scenarios: detection and triage, autonomous remediation, issue triage, and enterprise guardrails/connectors.
+
+## Prerequisites
+
+| Tool | Install |
+|---|---|
+| Azure CLI | `brew install azure-cli` or [Install Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) |
+| Terraform 1.5+ | `brew install terraform` or [Install Terraform](https://developer.hashicorp.com/terraform/install) |
+
+> Note: the Terraform identity used for `apply` must be able to create Azure role assignments at the target resource scopes (for example, Owner or User Access Administrator).
+
+## Quick Start
+
+See [docs/quickstart.md](docs/quickstart.md) for step-by-step provisioning instructions.
+
+## GitHub Actions
+
+Deploy workflow: [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
+- Trigger: daily schedule and manual run.
+- Inputs: `environment` (`demo`/`sbox`), `plan`, `apply`.
+- Secret required: `AZURE_CREDENTIALS`.
+
+Destroy workflow: [`.github/workflows/destroy.yml`](.github/workflows/destroy.yml)
+- Trigger: daily schedule and manual run.
+
+## Scenarios
+
+- [S1 - Detect and triage](scenarios/s1-detect-triage/README.md): trigger a 5xx incident and investigate in review mode.
+- [S2 - Autonomous remediation](scenarios/s2-autonomous-remediation/README.md): break the running app with a `curl` and watch the agent detect, investigate, and remediate — runtime only, no redeploy.
+- [S3 - Change issue triage](scenarios/s3-change-issue-triage/README.md): classify and respond to sample GitHub issues.
+- [S4 - Enterprise Guardrails and Connectors at Scale](scenarios/s4-enterprise-guardrails/README.md): demonstrate governed ServiceNow, GitHub Enterprise, and observability workflows with tool permissions and controlled handoffs.
+- [S5 - PIM Elevation Audit & Alignment](scenarios/s5-pim-elevation-audit/README.md): audit Entra PIM activations, correlate Azure Activity, and classify alignment; email summary.
+
+### Scenario Steps
+
+See [scenarios/README.md](scenarios/README.md) for detailed scenario steps and tfvars guidance.
+See [docs/scenarios.md](docs/scenarios.md) for the full scenario catalogue and steps.
+
+## Reference Recipes
+
+The upstream `azmon-lawappinsights` recipe is integrated into this lab.
+- Skills: [.github/skills/](.github/skills/)
+- Agents and automations: [recipes/azmon-lawappinsights/](recipes/azmon-lawappinsights/)
+- Registration script: [scripts/post-provision.sh](scripts/post-provision.sh)
+
+## Deployed Resources
+
+- Core platform: resource group, managed identity, and SRE Agent resource.
+- Observability: Log Analytics, Application Insights, and alert rules.
+- Runtime: AKS-only when `deploy_apps = false`; app-only Container Apps deployment when `deploy_apps = true`.
