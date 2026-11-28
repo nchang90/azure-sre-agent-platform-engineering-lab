@@ -25,3 +25,13 @@ and reads resource details from `terraform output`.
 bash scripts/deploy.sh sbox tfplan
 
 ```
+
+To retry a transient workspace lookup failure, pass all the original Terraform
+plan arguments after the plan file, for example:
+
+```bash
+bash scripts/deploy.sh sbox tfplan "-var-file=environments/sbox.tfvars" "-var=runtime=containerapps"
+```
+
+The script re-plans with those arguments before retrying once. Without them, it
+fails instead of re-planning with potentially different inputs.
