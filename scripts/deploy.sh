@@ -8,8 +8,9 @@ die() { echo "[ERROR] $*" >&2; exit 1; }
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
-ENVIRONMENT="${1:?Usage: bash scripts/deploy.sh ENVIRONMENT [PLAN_FILE]}"
+ENVIRONMENT="${1:?Usage: bash scripts/deploy.sh ENVIRONMENT [PLAN_FILE [PLAN_ARGS...]]}"
 PLAN_FILE="${2:-tfplan}"
+PLAN_ARGS=("${@:3}")
 TF_OUT=""
 
 read_tf() { jq -r ".${1}.value // empty" <<<"$TF_OUT"; }
@@ -26,8 +27,13 @@ terraform_apply() {
   [[ $exit_code -eq 0 ]] && return 0
 
   if grep -qi "workspace could not be found" <<<"$output"; then
-    log "Terraform apply hit a transient workspace lookup issue; retrying once..."
+    if [[ ${#PLAN_ARGS[@]} -eq 0 ]]; then
+      log "Cannot retry without the original Terraform plan arguments."
+      return "$exit_code"
+    fi
+    log "Terraform apply hit a transient workspace lookup issue; re-planning and retrying once..."
     sleep 10
+    terraform -chdir=infra/terraform plan -out="$PLAN_FILE" "${PLAN_ARGS[@]}"
     terraform -chdir=infra/terraform apply -auto-approve "$PLAN_FILE"
   else
     return "$exit_code"
