@@ -1,122 +1,136 @@
-# S1 — Incident Detection & Triage
+# S1 — SRE Agent onboarding and investigation
 
-**Persona:** Platform Engineering / On-call  
-**Time:** ~15 minutes  
-**Entry point:** Start here (foundation for S2–S6)  
-**Recipe:** `azmon-lawappinsights`
+Act as a platform engineer onboarding Azure SRE Agent. Deploy a lab foundation,
+inspect its resources and permissions, and ask the agent to investigate its
+available health information without making changes.
 
----
+**Time:** approximately 15 minutes, plus deployment.
 
-## ⚡ Quick Start: 5-Minute Lab
+## What this lab deploys
 
-### Prerequisites & Setup
+- An SRE Agent and managed identity, with **Low** access and **Review** mode.
+- A Log Analytics workspace, Application Insights and a Container Apps
+  **environment**.
+- By default, an agent subnet and a Key Vault restricted to that subnet.
+
+This is an infrastructure-only lab: it does **not** deploy an application,
+inject 5xx errors, create incidents or submit pull requests. Continue to
+[S2](../s2-autonomous-remediation/README.md) or
+[S4](../s4-alert-response-incident-operations/README.md) for an application
+incident.
+
+## Prerequisites
+
+- [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) and
+  [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd).
+- An isolated Azure subscription/environment and permission to deploy
+  resources and create role assignments. Verify the selected subscription
+  before provisioning.
+- Review the `adminPrincipalIds` in
+  [main.parameters.json](../../infra/bicep/main.parameters.json) and replace or
+  remove any principals that should not receive administrator access in your
+  tenant.
+
+Resources and the agent incur charges while deployed. This lab uses the
+repository's [azd configuration](../../azure.yaml), not the Terraform
+deployment workflow.
+
+## 1. Deploy the foundation
+
+From the repository root, sign in and create a unique lab environment:
+
 ```bash
-# 1. Copy and customize terraform.tfvars
-cp recipes/azmon-lawappinsights/terraform/terraform.tfvars.example \
-   infra/terraform/terraform.tfvars
-
-# 2. Edit terraform.tfvars with your values:
-# - resource_group_name = "s1-demo-rg"
-# - location = "uksouth" (or your region)
-# - agent_name = "s1-agent"
-# - action_mode = "Review" (use "Automatic" after testing)
+az login
+azd auth login
+azd env new s1-demo
+azd env set AZURE_LOCATION uksouth
+azd env set AZD_LOCATION uksouth
+azd env set AGENT_ACCESS_LEVEL Low
+azd env set AGENT_ACTION_MODE Review
+azd provision
 ```
 
-### Deploy & Observe (5 mins)
+Select the intended subscription when prompted. The checked-in Bicep parameter
+file specifies `uksouth`; confirm that the resources and preview agent are
+available there for your subscription before deploying.
+
+After provisioning, find the lab resource group and agent:
+
 ```bash
-# Deploy infrastructure + SRE Agent
-terraform -chdir=infra/terraform apply -auto-approve
-
-# Register incident automations
-bash scripts/apply-extras.sh s1
-
-# Trigger incident: inject 5xx error spike
-bash scripts/break-app.sh
-
-# Watch it:
-# - Azure Monitor alert fires (30–60 sec)
-# - SRE Agent investigates via KQL
-# - Root cause identified at file:line level
-# - PR submitted automatically to fix
-# - Incident resolved
+azd env get-value AZURE_RESOURCE_GROUP
+azd env get-value SRE_AGENT_NAME
 ```
 
----
+**Check:** Provisioning succeeded and both values are present.
 
-## Story
+## 2. Explore the agent
 
-A platform engineer ships a change without guardrails—no peer review, no rollout validation. The service breaks immediately. The Azure Monitor alert fires automatically. The SRE Agent picks it up, triages severity, queries Log Analytics for 5xx patterns, correlates with deployment history, pinpoints the root cause at the source file level, submits a fix PR, and resolves the alert—all before on-call wakes up.
+Open [Azure SRE Agent](https://sre.azure.com), select the deployed agent and
+review its resource scope, identity and action settings. Confirm it is in
+**Review** mode; the lab does not require autonomous actions.
 
----
-
-## How It Works
-
-1. **Alert fires** → Azure Monitor detects 5xx spike automatically
-2. **Agent investigates** → Runs KQL queries against Log Analytics
-3. **Root cause found** → Correlates spike with recent deployment/code change
-4. **Fix proposed** → Submits PR with code correction
-5. **Alert resolves** → Agent confirms incident is fixed
-
----
-
-## Architecture
-
-<img src="../../images/story1.png" alt="S1 incident detection architecture diagram" width="700" />
-
----
-
-## VNet Integration: Reach a Locked-Down Key Vault (~5 mins)
-
-S1 VNet-integrates the agent by default (`SRE_ENABLE_VNET=true`) and deploys a Key Vault whose firewall **denies every network except the agent subnet**. The subnet reaches the vault through a `Microsoft.KeyVault` service endpoint, so the agent can read it only because its sandbox egresses through that subnet.
-
-Ask the agent in chat:
+Ask:
 
 ```text
-Read the orders-db-connection secret from the <SRE_KEY_VAULT_NAME> Key Vault.
+Describe the resources in this lab's resource group and the agent's scope.
+Which telemetry sources are available? State any missing access or data.
+Do not make changes.
 ```
 
-- ✅ The agent returns the secret → traffic came from the agent subnet.
-- ❌ `403 ForbiddenByFirewall` → VNet injection or the subnet rule is missing.
+Compare the response with the Azure portal. Application Insights is
+configured for the agent's logs; do not assume an application or additional
+log connector has been deployed.
 
-Get the vault name with `azd env get-value SRE_KEY_VAULT_NAME`. Reading the secret from your own machine fails with the same 403, which shows the lock works. Package registries (PyPI, npm), GitHub and remote MCP stay on the agent's managed path, so the VNet needs no NAT gateway or firewall.
+**Check:** You can identify the agent, monitoring resources and Container
+Apps environment, and explain which information was unavailable.
 
-**Cost:** free. The VNet, agent injection and service endpoint cost nothing, and the vault bills per operation. Turn it off with `azd env set SRE_ENABLE_VNET false`. Use `azd down --purge` so the soft-deleted vault doesn't block the next deploy.
+## 3. Investigate health
 
----
+In the agent chat, ask:
 
-## Validation Checklist
+```text
+Review the available health and monitoring information for this lab's
+resource group. Summarize evidence, timestamps, unknowns and sensible next
+checks. Do not change any resources or invent incidents.
+```
 
-After the quick start:
-- ✅ Azure Monitor alert fires (check Alerts page in portal)
-- ✅ SRE Agent investigates automatically
-- ✅ PR appears in GitHub repo with fix proposal
-- ✅ Error rate shown in Log Analytics
-- ✅ Alert resolves when fix is applied
-- ✅ Incident record saved for pattern matching
-- ✅ Agent reads the subnet-locked Key Vault secret
+Review the evidence and any requested data access. Fresh resources may have
+little telemetry. An empty result or unavailable query is not proof of
+health; check the cited resources in the portal.
 
----
+**Check:** The agent distinguishes observed evidence from missing data.
 
-## Cleanup
+## 4. Review the network boundary
+
+If VNet integration is enabled, find the lab Key Vault:
 
 ```bash
-# Restore the app
-APP_URL="$(cd infra/terraform && terraform output -raw orders_api_url)"
-curl -X POST "$APP_URL/api/simulate/reset"
+azd env get-value SRE_KEY_VAULT_NAME
 ```
 
----
+Ask the agent to explain its network access configuration and the managed
+identity's role. Compare the answer with the Key Vault's networking and access
+settings in the Azure portal. Do not request or disclose secret values.
+If access or configuration cannot be verified, record it as unknown.
 
-## Next: What Comes After S1
+**Check:** You can explain the subnet restriction and the difference between
+network access and identity permissions.
 
-- **S2 — Autonomous Remediation**: Break the app at runtime (no code/infrastructure changes)
-- **S3 — AKS Root Cause**: High-severity Azure Monitor incidents + Kubernetes investigation
-- **S4 — Alert Response**: Operator-ready monitoring and incident creation workflows
+## Clean up
 
----
+When finished, verify the selected `azd` environment and subscription contain
+only lab resources. With approval, remove them:
 
-## Knowledge Base
+```bash
+azd down --purge
+```
 
-- [change-management-runbook.md](../../knowledge-base/change-management-runbook.md)
-- [http-500-errors.md](../../knowledge-base/http-500-errors.md)
-- [orders-architecture.md](../../knowledge-base/orders-architecture.md)
+Purging permanently removes eligible soft-deleted resources. Confirm the
+cleanup scope before proceeding, then verify the resource group and any
+remaining billable resources or out-of-band role assignments.
+
+## Next labs
+
+- [S2 — App Service incident remediation](../s2-autonomous-remediation/README.md)
+- [S3 — AKS platform operations](../s3-incident-root-cause-investigation/README.md)
+- [S4 — Alert response and incident operations](../s4-alert-response-incident-operations/README.md)

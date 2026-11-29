@@ -1,6 +1,6 @@
 # Scenarios
 
-- [S1 Detect & Triage](./s1-detect-triage/)
+- [S1 Agent Onboarding](./s1-detect-triage/)
 - [S2 AI Web App Production Incident (Autonomous Remediation)](./s2-autonomous-remediation/)
 - [S3 Incident Root Cause Investigation](./s3-incident-root-cause-investigation/)
 - [S4 Alert Response and Incident Operations](./s4-alert-response-incident-operations/)
@@ -13,14 +13,14 @@ Any scenario can use any file in `infra/terraform/environments/*.tfvars`, or a n
 `apply-extras.sh` reads the selected tfvars file and registers the matching recipe catalog:
 - All environments upload every `.github/skills/*/SKILL.md` skill.
 - Knowledge-base uploads are scoped by scenario; S2 uploads only the 5xx remediation, orders architecture, and incident report documents.
-- Every scenario uses the shared `all-incidents` response plan.
+- Response plans are selected by scenario and incident platform; S4 with Azure Monitor uses `s4-orders-api-errors`.
 - The `demo` Terraform environment enables Azure SRE Agent workspace egress through a delegated VNet subnet.
 - `scenario = "s1"|"s2"|"s3"|"s4"|"s5"` is the primary scenario selector.
 - Runtime scope is fixed for `s1 -> containerapps`, `s3 -> aks`, `s4 -> webapp`, and `s5 -> none`; S2 dynamically follows the deployed Terraform `runtime_stack` (`webapp` or `containerapps`).
 
 | Scenario | Recommended tfvars | Required apply-extras step | Optional step |
 |---|---|---|---|
-| S1 Detect and triage | N/A (uses `azd`/Bicep) | `azd env new s1-demo` then `azd provision` | `azd env get-values` |
+| S1 Agent onboarding | N/A (uses `azd`/Bicep) | `azd env new s1-demo` then `azd provision` | Inspect resource scope and health in the agent portal |
 | S2 AI Web App production incident | `environments/sbox.tfvars` | `bash scripts/apply-extras.sh sbox` | Configure GitHub in Azure SRE Agent portal (only if needed) |
 | S3 AKS incident root cause, triggered from ServiceNow | `environments/demo.tfvars` (or any tfvars with `scenario = "s3"`) | `bash scripts/apply-extras.sh <environment>` | `bash scripts/servicenow-incident.sh demo` to open the incident that starts the investigation |
 | S4 Alert response and incident operations | Any tfvars with `scenario = "s4"` and monitoring connectors | `bash scripts/apply-extras.sh <environment>` | Configure GitHub or ITSM connectors when creating follow-up records |

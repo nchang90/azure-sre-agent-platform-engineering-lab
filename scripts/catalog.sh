@@ -266,6 +266,11 @@ configure_catalog_scope() {
       ;;
     s4:*)
       log "Including S4 alert response incident-operations catalog from scenario=s4."
+      if [[ "$ENABLE_SERVICE_NOW_CONNECTOR" == "false" ]]; then
+        RESPONSE_PLAN_NAMES=(
+          s4-orders-api-errors
+        )
+      fi
       # S4 reuses the alert-response-incident-operations handoff chain, swapping
       # the AKS triage head for alert-investigator (already in the base set).
       SUBAGENT_NAMES+=(
