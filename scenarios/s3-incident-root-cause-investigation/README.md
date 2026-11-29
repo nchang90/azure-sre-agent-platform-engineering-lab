@@ -1,291 +1,199 @@
-# Lab S3: Investigate an AKS incident with Azure SRE Agent and ServiceNow
+# Platform Operations — Azure SRE Agent lab
 
-**Persona:** Platform SRE / Incident Commander  
-**Estimated time:** 30 minutes, plus deployment  
-**Recipe:** `alert-response-incident-operations`
+Investigate an AKS routing outage, restore service, and explore Azure SRE
+Agent's reporting and cost tools.
 
-## Scenario
+**Time:** 60–90 minutes, plus deployment.
 
-A rollout to Azure Kubernetes Service (AKS) breaks checkout. The `checkout-api`
-pods look perfectly healthy, `Running` and `Ready`, with normal CPU and memory,
-yet customers' checkout requests time out. The cause is a Kubernetes `Service`
-whose selector no longer matches the pods, so it has zero endpoints.
+> **Lab only:** Use an isolated subscription and test ServiceNow instance.
+> Resources incur charges. The agent runs in **Review** mode; approve actions
+> individually.
 
-In this lab you reproduce that outage, raise a Priority 1 ServiceNow incident,
-and watch Azure SRE Agent find the root cause and write it back to the
-incident. The agent investigates only; you stay in charge of the fix.
+![S3 AKS lab architecture](../../images/s3-aks-infrastructure.svg)
 
-> [!NOTE]
-> This is a synthetic training scenario; the `checkout-api` workload and AKS
-> setup are created specifically for this lab.
+## What you need
 
-```text
-ServiceNow incident → ServiceNow connector → Azure SRE Agent
-  → aks-triage-agent → incident-summary-agent → incident-comms-agent
-  → work note + RCA attached to the incident
-```
+| Requirement | Details |
+|---|---|
+| Azure | Isolated subscription; AKS and role-assignment permissions |
+| Tools | Azure CLI, Terraform, Python 3, `kubectl`, `curl`, `jq`, GitHub CLI |
+| Agent | Access to [Azure SRE Agent](https://sre.azure.com); GitHub Copilot CLI and Azure MCP server |
+| ServiceNow | Test instance and user in [demo.tfvars](../../infra/terraform/environments/demo.tfvars); `SERVICENOW_PASSWORD` GitHub secret |
+| Cluster | Permission to run `curlimages/curl:8.12.1` or an approved equivalent |
 
-<img src="../../images/s3-aks-infrastructure.svg" alt="S3 AKS infrastructure diagram" width="700" />
+Run commands in Bash from the repository root. The `demo` configuration uses
+`rg-sre-lab-summit-demo` and `sre-agent-demo-01`; substitute your names if
+changed. This lab uses the [deployment workflow](../../.github/workflows/deploy.yml),
+not S1's `azd` configuration.
 
-## Learning objectives
 
-By the end of this lab, you can:
+## 1. Deploy and check the lab
 
-- Reproduce an AKS routing failure where pods are healthy but traffic fails.
-- Start an Azure SRE Agent investigation from a ServiceNow incident.
-- Follow and question the investigation from GitHub Copilot CLI through the
-  Azure MCP server.
-- Confirm the root cause, the ServiceNow write-back, and restore the service.
-
-## Prerequisites
-
-- Azure CLI signed in (`az login`) and `kubectl` installed.
-- GitHub CLI signed in, with the [deployment workflow](../../.github/workflows/deploy.yml)
-  and its Azure credentials configured.
-- GitHub Copilot CLI with the Azure MCP server (`@azure/mcp@latest`) in
-  `~/.copilot/mcp-config.json`.
-- A ServiceNow instance and integration user. `service_now_instance` and
-  `service_now_username` are set in `infra/terraform/environments/demo.tfvars`,
-  and the password is stored as the `SERVICENOW_PASSWORD` repository secret.
-
-> [!NOTE]
-> The lab targets `rg-sre-lab-demo` and the agent `sre-agent-platform`, which
-> runs in **Review** mode: it needs approval for any write action.
-
----
-
-## Exercise 1: Prepare the environment
-
-### Task 1: Deploy the lab
-
-1. Run the deployment workflow for the `demo` environment:
+1. Deploy AKS (review a plan first for an existing environment):
 
    ```bash
    gh workflow run deploy.yml -f environment=demo -f runtime=aks -f plan=true -f apply=true
    gh run watch
    ```
 
-   The workflow creates AKS, the Azure SRE Agent and its three subagents, the
-   ServiceNow response plans, and deploys the healthy `checkout-api`.
-
-   The demo user pool uses Regular VMs in Sweden Central to avoid reliance on
-   Spot capacity. If switching from an existing Spot pool, run a plan-only
-   deployment first (`-f apply=false`) and review the user-pool replacement.
-
-### Task 2: Enable the ServiceNow write-back
-
-The workflow doesn't pass ServiceNow credentials to the agent's write-back
-tools, so it skips them. Register them from your machine:
-
-1. Export the credentials, using the instance and user from `demo.tfvars`:
+2. Set the test ServiceNow password locally for the incident script:
 
    ```bash
-   export SERVICENOW_URL='https://<instance>.service-now.com'
-   export SERVICENOW_USER='<integration user>'
-   export SERVICENOW_PASS='<integration user password>'
+   read -r -s -p 'ServiceNow password: ' SERVICENOW_PASS
+   echo
+   export SERVICENOW_PASS
    ```
 
-2. Apply the agent configuration:
+   Check deployment output for `UpdateServiceNowIncident`,
+   `UploadServiceNowAttachment` and `servicenow-incident-update`. If skipped,
+   run `bash scripts/apply-extras.sh demo` with the password set.
+
+3. Open the agent at [sre.azure.com](https://sre.azure.com). Check its lab
+   scope, logs and `aks-incidents` response plan.
+
+4. Select the lab cluster and confirm the current context:
 
    ```bash
-   bash scripts/apply-extras.sh demo
-   ```
-
-   The output lists `UpdateServiceNowIncident`, `UploadServiceNowAttachment`
-   and the `servicenow-incident-update` skill. If you skip this task, the agent
-   still investigates but only drafts the incident update for you to post.
-
-### Task 3: Confirm the agent is ready
-
-1. Start `copilot` in the repository and enter:
-
-   ```text
-   Use the Azure MCP server to show the SRE Agent sre-agent-platform in
-   rg-sre-lab-demo: its provisioning state, its subagents, and its incident
-   response plans.
-   ```
-
-2. Approve each tool call yourself. Do not choose an option that allows all
-   tools.
-
-3. Confirm the output shows:
-   - the subagents `aks-triage-agent`, `incident-summary-agent` and
-     `incident-comms-agent`
-   - the `aks-incidents` ServiceNow response plan
-
----
-
-## Exercise 2: Break checkout-api routing
-
-### Task 1: Connect to the cluster
-
-1. Get credentials for the lab cluster:
-
-   ```bash
-   AKS_NAME="$(az aks list --resource-group rg-sre-lab-demo --query "[0].name" --output tsv)"
-   az aks get-credentials --resource-group rg-sre-lab-demo --name "$AKS_NAME" --admin
-   ```
-
-### Task 2: Introduce selector drift
-
-1. Apply the broken Service. It changes only the selector, to
-   `app: checkout-api-shadow`:
-
-   ```bash
-   kubectl apply -f infra/k8s/checkout-api-service-no-endpoints.yaml
-   ```
-
-2. Confirm the pods are still healthy but the Service has no endpoints:
-
-   ```bash
+   az aks list --resource-group rg-sre-lab-summit-demo --output table
+   AKS_NAME='<lab-cluster-name>'
+   az aks get-credentials --resource-group rg-sre-lab-summit-demo --name "$AKS_NAME" --admin
+   kubectl config current-context
    kubectl get pods --namespace default -l app=checkout-api
    kubectl get endpoints checkout-api --namespace default
    ```
 
-   The pods show `Running` and `1/1` ready. The endpoints list is empty.
-
-> [!NOTE]
-> Within 5–10 minutes the Azure Monitor alert **AKS checkout-api service has no
-> endpoints** fires and emails the on-call. That alert does not reach the
-> agent. The ServiceNow incident in the next exercise is what starts the
-> investigation.
-
----
-
-## Exercise 3: Raise the ServiceNow incident
-
-1. Open the Priority 1 incident. The script uses `SERVICENOW_PASS` from
-   Exercise 1:
+5. Test the Service from inside the cluster:
 
    ```bash
-   bash scripts/servicenow-incident.sh demo
+   kubectl run checkout-probe --namespace default --rm -i --restart=Never \
+     --image=curlimages/curl:8.12.1 -- \
+     --fail --silent --show-error --connect-timeout 5 --max-time 10 \
+     http://checkout-api.default.svc.cluster.local/
    ```
 
-   The script creates an incident with:
+   **Check:** The request succeeds and endpoints contain pod IPs. If the probe
+   cannot start, check cluster policy and image access.
 
-   | Field | Value |
-   |---|---|
-   | Short description | `AKS checkout-api service has no endpoints` |
-   | Impact / urgency | `1` / `1` (Priority 1) |
-   | Category | `network` |
-   | Description | Checkout timing out, pods `Running` and `Ready`, node CPU and memory normal, recent rollout |
+## 2. Introduce the outage
 
-2. Within a few minutes the ServiceNow connector picks up the incident. Its
-   title and priority match the `aks-incidents` response plan, which hands it
-   to `aks-triage-agent`.
+Confirm the `kubectl` context is the lab cluster, then apply the broken Service:
 
-> [!TIP]
-> To show that the response plan ignores unrelated incidents, pass a
-> different title as the second argument, for example
-> `bash scripts/servicenow-incident.sh demo "Printer offline"`.
+```bash
+kubectl apply -f infra/k8s/checkout-api-service-no-endpoints.yaml
+kubectl get pods --namespace default -l app=checkout-api
+kubectl get endpoints checkout-api --namespace default
+```
 
----
+**Check:** Pods are ready, endpoints are empty, and the Exercise 1 probe fails
+or times out after starting successfully.
 
-## Exercise 4: Follow the investigation
+The Azure Monitor alert may take several minutes; it does **not** start the
+agent investigation. The ServiceNow incident does.
 
-### Task 1: Watch the handoff chain
+## 3. Start the investigation
 
-1. In Copilot CLI, enter:
+In your **test ServiceNow instance**, go to **All > Incident > Create New**:
 
-   ```text
-   Use the Azure MCP server to list active incidents and recent threads on
-   sre-agent-platform, then show the messages in the thread for
-   "AKS checkout-api service has no endpoints".
-   ```
+| Field | Value |
+|---|---|
+| Short description | `AKS checkout-api service has no endpoints` |
+| Impact | `1` |
+| Urgency | `1` |
+| Description | Synthetic lab: requests fail while checkout-api pods are ready. |
 
-2. Follow the three subagents in order:
-   - **`aks-triage-agent`** gathers evidence. Pods are healthy
-     (`KubePodInventory`), the Service exists (`KubeServices`), there's no
-     pressure (`InsightsMetrics`), and there are no app crashes
-     (`ContainerLogV2`). It then ties the failure to the recent apply
-     (`KubeEvents`).
-   - **`incident-summary-agent`** writes the incident summary and the
-     root-cause analysis, using the `incident-root-cause-analysis` skill.
-   - **`incident-comms-agent`** posts the result to ServiceNow.
+Submit the incident and confirm it is Priority 1. Wait for the
+`aks-incidents` response plan to start an investigation thread; do not create
+a duplicate while waiting.
 
-### Task 2: Ask the agent a question
+## 4. Debug the failure
 
-1. Send a follow-up into the same thread:
+In the agent's incident thread, ask:
 
-   ```text
-   Use the Azure MCP server to send this message to that thread: "Which pods
-   does the checkout-api Service selector match, and what labels do the
-   Running checkout-api pods have? Do not change anything."
-   ```
+```text
+Investigate why checkout-api has no endpoints although its pods are Ready.
+Use cluster and telemetry evidence, explain the impact and likely cause, and
+propose a fix and verification. Distinguish observed facts from claims in
+the incident. Do not change the cluster.
+```
 
-2. The agent answers in the thread: the selector `app: checkout-api-shadow`
-   matches no pods, and the pods are labelled `app: checkout-api`.
+**Check:** Follow the triage, summary and communications handoffs. Confirm
+the ServiceNow work note and RCA explain the selector mismatch, impact and
+next steps with evidence.
+Treat claims about the rollout and missing guardrails as hypotheses unless
+supported by evidence.
 
-> [!IMPORTANT]
-> Never approve the `investigate_yolo` tool. It approves every pending agent
-> action automatically, which bypasses Review mode and lets the agent change
-> the cluster.
+> Never approve `investigate_yolo`: it bypasses individual approvals. If
+> write-back is unavailable, review the draft but do not award the 25 points.
 
-### Task 3: Check the ServiceNow incident
+## 5. Restore and verify
 
-1. Open the incident in ServiceNow and confirm that the work note says:
-   - **Customer impact:** checkout requests failing or timing out.
-   - **What stayed healthy:** AKS nodes and the `checkout-api` pods.
-   - **Root cause:** the `checkout-api` Service selector no longer matches the
-     pods, leaving zero endpoints.
-   - **Affected resources:** the `checkout-api` Deployment and Service in the
-     `default` namespace.
-   - **Implicated change:** the most recent rollout.
-   - **Next step:** restore the selector or reapply the healthy manifest, after
-     operator approval.
+Confirm the lab cluster context, then restore and check the Service:
 
-2. Open the attached RCA and confirm it has a timeline and a numbered
-   **5 Whys** that ends at the missing guardrail: nothing checks that a
-   Service selector matches its pods.
+```bash
+kubectl apply -f infra/k8s/checkout-api.yaml
+kubectl rollout status deployment/checkout-api --namespace default --timeout=180s
+kubectl get endpoints checkout-api --namespace default
+```
 
-3. Confirm the incident is assigned to the **Incident management** group and its
-   state is unchanged. The agent can add notes and assign the group, but can't
-   resolve or close the incident.
+## 6. Schedule a weekly cost review
 
----
+In a new agent chat, ask:
 
-## Exercise 5: Restore the service
+```text
+Create a weekly scheduled task called "AKS lab cost review" and run it once.
+Review available costs for rg-sre-lab-summit-demo, forecast next month and
+recommend savings without changing resources. Produce an HTML report with
+charts and tables; label missing data, estimates and assumptions.
+```
 
-1. Reapply the healthy manifest, which restores the `app: checkout-api`
-   selector:
+**Check:** Under **Automation**, verify the schedule and open the HTML report
+from the execution thread. If no run started, select **Run task now** once.
+Fresh labs may lack cost history or permissions; missing data is not zero cost.
 
-   ```bash
-   kubectl apply -f infra/k8s/checkout-api.yaml
-   kubectl get endpoints checkout-api --namespace default
-   ```
+## 7. Create a live traffic and health report
 
-   The endpoints list now shows the pod IP addresses.
+Under **Live reports > + New report**, ask:
 
-2. Resolve the ServiceNow incident yourself.
+```text
+Create a read-only "AKS lab traffic and health" report for
+rg-sre-lab-summit-demo using the last 24 hours of available telemetry. Show
+the cluster, checkout-api Deployment and Service in a dependency view, with
+pod readiness, endpoints, events and alerts. Include traffic, failures and
+latency if available, plus timestamps and filters. Label missing data,
+unknown health and inferred relationships. Do not change resources.
+```
 
----
+**Check:** Approve only read-only tools; compare the saved report with
+`kubectl`. Telemetry may lag, and request-level traffic may be unavailable.
 
-## Check your work
+## 8. Review agent consumption and the AAU budget
 
-- [ ] The pods stayed `Running` and `Ready` while the Service had no endpoints.
-- [ ] Opening the ServiceNow incident started the investigation; breaking the
-  cluster alone did not.
-- [ ] The thread shows triage → summary → communications, in that order.
-- [ ] The agent named the selector mismatch as the root cause, not a pod or
-  node problem.
-- [ ] The RCA has a sourced timeline and a 5 Whys, with the trigger (the
-  rollout) separate from the underlying cause (no selector check).
-- [ ] The incident has the agent's work note and RCA attachment, and the agent
-  made no changes to the cluster or the incident state.
-- [ ] Endpoints returned after you reapplied the healthy manifest.
+Open **Build + setup > Monitor > Agent consumption** (or **Settings > Agent
+consumption**). Find the active-flow limit and usage by thread. Inspect
+**Change AAU allocation**, then select **Cancel**.
 
-## Summary
+At the limit, chat and actions stop until allowance is available. Always-on
+agent charges and other Azure costs are separate.
+[Agent usage](https://learn.microsoft.com/azure/sre-agent/monitor-agent-usage)
+· [AAU limits](https://learn.microsoft.com/azure/sre-agent/pricing-billing#set-an-active-flow-spending-limit)
 
-In this lab you reproduced an outage where every pod looked healthy and
-traffic still failed. A ServiceNow incident handed it to Azure SRE Agent, which
-used three subagents to find the selector drift, documented it on the incident,
-and left the fix to you. You followed and questioned the investigation from
-Copilot CLI through the Azure MCP server.
+## Reset and clean up
 
----
+- **Repeat:** Restore the Service, close the test incident, then repeat
+  Exercises 2–3 with a new incident.
+- **Clean up:** Remove the scheduled task, handle test ServiceNow records per
+  policy and run `unset SERVICENOW_PASS`. Check for a leftover
+  `checkout-probe` pod if the probe was interrupted.
+- The [destroy workflow](../../.github/workflows/destroy.yml) destroys
+  Terraform-managed resources **without an interactive plan**. Only run it
+  after confirming the `demo` state and subscription contain no shared
+  resources and you have approval:
 
-## Next steps
+  ```bash
+  gh workflow run destroy.yml -f environment=demo -f destroy=true
+  gh run watch
+  ```
 
-- [S4 — Alert Response & Incident Operations](../s4-alert-response-incident-operations/README.md)
-- [S5 — PIM Elevation Audit](../s5-pim-elevation-audit/README.md)
-- [S6 — Front Door Incident Response](../s6-frontdoor-incident-response/README.md)
+  Verify the run succeeds and check for remaining billable resources and
+  out-of-band role assignments or records. Terraform does not remove
+  ServiceNow incidents or resources outside its state.

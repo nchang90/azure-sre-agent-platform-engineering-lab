@@ -1,0 +1,13 @@
+metadata:
+  name: s4-orders-api-errors
+spec:
+  name: S4 Orders API Alert Investigation
+  incidentPlatform: AzMonitor
+  isEnabled: true
+  priorities:
+  - Sev1
+  titleContains: Orders API HTTP 5xx spike
+  handlingAgent: alert-investigator
+  agentMode: autonomous
+  deepInvestigationEnabled: true
+  maxAutomatedInvestigationAttempts: 3

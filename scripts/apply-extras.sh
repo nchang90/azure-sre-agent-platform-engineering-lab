@@ -4,8 +4,7 @@ set -euo pipefail
 log()  { echo "[INFO]  $*"; }
 ok()   { echo "[OK]    $*"; }
 warn() { echo "[WARN]  $*"; }
-err()  { echo "[ERROR] $*" >&2; }
-die()  { err "$*"; exit 1; }
+die()  { echo "[ERROR] $*" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR/.."
@@ -95,7 +94,7 @@ tfvar_bool() {
 }
 
 resolve_runtime_stack() {
-  local scenario="$1" runtime=""
+  local scenario="$1" runtime
 
   if [[ -n "${RUNTIME_STACK_OVERRIDE:-}" ]]; then
     printf '%s\n' "$RUNTIME_STACK_OVERRIDE"
@@ -107,11 +106,8 @@ resolve_runtime_stack() {
     printf '%s\n' "$runtime"
     return
   fi
-  runtime=""
-
-  runtime="${runtime:-$(scenario_runtime "$scenario")}" \
+  scenario_runtime "$scenario" \
     || die "Unsupported scenario '$scenario' in $TFVARS_FILE. Expected one of: $ALL_SCENARIOS"
-  printf '%s\n' "$runtime"
 }
 
 configure_environment() {
@@ -145,7 +141,7 @@ configure_environment() {
   SERVICENOW_PASS="${SERVICENOW_PASS:-$SERVICE_NOW_PASSWORD}"
   export SERVICENOW_URL SERVICENOW_USER SERVICENOW_PASS
 
-  [[ -n "$SCENARIO" ]] && log "Detected scenario scope: $SCENARIO"
+  log "Detected scenario scope: $SCENARIO"
   case "$RUNTIME_STACK" in
     none) log "Detected runtime scope: none (monitoring-only mode)" ;;
     containerapps) log "Detected runtime scope: Container Apps" ;;
@@ -185,19 +181,20 @@ response_summary() {
   fi
 }
 
-report_result() {
-  local code="$1" success="$2" failure="$3"
-  case "$code" in
-    200|201|202|204|409) ok "  $success" ;;
-    *) warn "  $failure returned HTTP $code: $(response_summary)" ;;
-  esac
-}
-
 is_success_http() {
   case "$1" in
     200|201|202|204|409) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+report_result() {
+  local code="$1" success="$2" failure="$3"
+  if is_success_http "$code"; then
+    ok "  $success"
+  else
+    warn "  $failure returned HTTP $code: $(response_summary)"
+  fi
 }
 
 auth() {
@@ -370,11 +367,7 @@ register_response_plan_file() {
       continue
     fi
 
-    # deepInvestigationEnabled, mergeEnabled and mergeWindowHours are optional
-    # plan behaviour that the upstream recipe sends to this same route. If this
-    # agent build does not recognise them, drop them once and retry: the plan
-    # still scopes and routes correctly without them, which is better than
-    # failing the whole apply over a behaviour flag.
+
     if [[ "$attempt" -lt 4 && "$code" == "400" && "$optional_stripped" == "0" ]] \
       && jq -e 'has("deepInvestigationEnabled") or has("mergeEnabled") or has("mergeWindowHours")' <<<"$props" >/dev/null; then
       optional_stripped=1

@@ -46,6 +46,16 @@ READ_ONLY_DIAGNOSTICS = [
     "ExecutePythonCode",
 ]
 
+CONTAINERAPPS_DIAGNOSTICS = [
+    "SearchMemory",
+    "RunAzCliReadCommands",
+    "RunAzCliWriteCommands",
+    "GetAzCliHelp",
+    "QueryLogAnalyticsByWorkspaceId",
+    "QueryAppInsightsByResourceId",
+    "ExecutePythonCode",
+]
+
 SKILL_TOOLS = {
     "aks-change-triage-rollback": [
         "SearchMemory",
@@ -65,24 +75,8 @@ SKILL_TOOLS = {
         "RunAzCliWriteCommands",
         "GetAzCliHelp",
     ],
-    "containerapps-500-diagnostics": [
-        "SearchMemory",
-        "RunAzCliReadCommands",
-        "RunAzCliWriteCommands",
-        "GetAzCliHelp",
-        "QueryLogAnalyticsByWorkspaceId",
-        "QueryAppInsightsByResourceId",
-        "ExecutePythonCode",
-    ],
-    "containerapps-latency-diagnostics": [
-        "SearchMemory",
-        "RunAzCliReadCommands",
-        "RunAzCliWriteCommands",
-        "GetAzCliHelp",
-        "QueryLogAnalyticsByWorkspaceId",
-        "QueryAppInsightsByResourceId",
-        "ExecutePythonCode",
-    ],
+    "containerapps-500-diagnostics": CONTAINERAPPS_DIAGNOSTICS,
+    "containerapps-latency-diagnostics": CONTAINERAPPS_DIAGNOSTICS,
     "evidence-before-after": READ_ONLY_DIAGNOSTICS,
     "incident-orchestrator-coordination": [
         "SearchMemory",
@@ -109,11 +103,7 @@ SKILL_TOOLS = {
 
 
 def build_agent(path):
-    import yaml  # imported lazily so `skill` mode has no YAML dependency
-
-    with open(path, "r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f) or {}
-
+    doc = _load_yaml(path)
     spec = doc.get("spec") or doc
     name = spec.get("name") or doc.get("name")
     if not name:
@@ -272,11 +262,7 @@ def build_repo(src, out):
 
 
 def build_incident_platform(path):
-    import yaml  # imported lazily so non-YAML modes stay lightweight
-
-    with open(path, "r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f) or {}
-
+    doc = _load_yaml(path)
     spec = doc.get("spec") or doc
 
     # Support both platform_type (lab shape) and platformType (template shape).
@@ -296,11 +282,7 @@ def build_incident_platform(path):
 
 
 def build_incident_filter(path):
-    import yaml  # imported lazily so non-YAML modes stay lightweight
-
-    with open(path, "r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f) or {}
-
+    doc = _load_yaml(path)
     meta = doc.get("metadata") or {}
     spec = doc.get("spec") or doc
 

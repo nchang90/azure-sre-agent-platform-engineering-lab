@@ -1,141 +1,115 @@
 # S4 — Alert Response and Incident Operations
 
-**Persona:** Platform Operations / On-call SRE  
-**Time:** ~15 minutes
-**Runtime:** Azure App Service
-**Infrastructure:** Terraform
-**Recipe:** `alert-response-incident-operations` (subagent chain) + `azmon-lawappinsights` (connectors, skills, response plans)
+**Persona:** On-call SRE | **Time:** ~15 minutes plus deployment | **Runtime:** Azure App Service
 
----
-
-## ⚡ Quick Start: 5-Minute Lab
-
-### Prerequisites & Setup
-
-Set your notification email in `infra/terraform/environments/dev.tfvars` and
-confirm these scenario values:
-
-```hcl
-scenario                       = "s4"
-access_level                   = "Low"
-action_mode                    = "Review"
-webapp_port                    = 8080
-enable_app_insights_connector  = true
-enable_log_analytics_connector = true
-enable_sev01_incident_filter   = true
-```
-
-```bash
-gh workflow run deploy.yml \
-  -f environment=dev \
-  -f runtime=webapp \
-  -f plan=true \
-  -f apply=true
-
-gh run watch
-
-RESOURCE_GROUP="rg-sre-lab-dev"
-APP_NAME="$(az webapp list \
-  --resource-group "$RESOURCE_GROUP" \
-  --query "[?starts_with(name, 'orders-api-')].name | [0]" \
-  --output tsv)"
-APP_URL="https://$(az webapp show \
-  --resource-group "$RESOURCE_GROUP" \
-  --name "$APP_NAME" \
-  --query defaultHostName \
-  --output tsv)"
-curl --fail --silent --show-error "$APP_URL/health"
-```
-
-### Deploy & Observe (5 mins)
-```bash
-# Trigger availability failure
-curl --fail --silent --show-error \
-  -X POST "$APP_URL/api/simulate/failure-rate/100"
-
-for request in {1..30}; do
-  curl --silent --output /dev/null \
-    --write-out "request $request: HTTP %{http_code}\n" \
-    -X POST "$APP_URL/api/orders" \
-    -H "Content-Type: application/json" \
-    --data '{"customerId":"lab-user","sku":"S4-DEMO","quantity":1}'
-done
-```
-
----
-
-## Story
-
-Operator receives an availability alert for the orders-api service. The SRE Agent automatically gathers evidence—failed requests, exceptions, traces, dependencies—and produces a short, evidence-backed incident summary with severity, timeline, owner, and next action. Operator can now confidently escalate or close the loop with exact telemetry.
-
----
-
-## How It Works
-
-1. **Alert fires** → Azure Monitor detects availability failure
-2. **Agent investigates** → Queries Application Insights for requests, exceptions, traces, dependencies
-3. **Correlates** → Matches failure window with telemetry patterns
-4. **Summarizes** → Produces incident summary with impact, timeline, suspected cause, owner, next action
-5. **Operator decides** → Escalate to engineering or close if recovered
-
-### Handoff chain
-
-Steps 2–4 run as the `alert-response-incident-operations` three-agent chain — the
-same chain S3 uses, with the AKS triage head swapped for `alert-investigator`:
-
-```text
-S3:  aks-triage-agent   -> incident-summary-agent -> incident-comms-agent
-S4:  alert-investigator -> incident-summary-agent -> incident-comms-agent
-```
-
-`incident-summary-agent` produces the executive summary and status;
-`incident-comms-agent` produces the operator-ready update you escalate or close
-with. Both carry only `SearchMemory` and are forbidden from remediating, which
-matches S4's `access_level = Low` / `action_mode = Review` posture.
-
-`issue-triager` still runs alongside the chain for `[Customer Issue]` GitHub
-triage. It depends on the connected repository that `scripts/apply-extras.sh`
-registers — see [`config/repos/`](../../recipes/azmon-lawappinsights/config/repos/).
-
----
+Investigate synthetic HTTP 500 responses and prepare an operator update.
 
 ## Architecture
 
 <img src="../../images/s4-alert-response-infrastructure.svg" alt="S4 alert response architecture diagram" width="700" />
 
----
+## 1. Prepare an isolated lab
 
-## Validation Checklist
+Use an isolated Azure subscription or resource group and Terraform state. Do not
+use a production application: this exercise generates HTTP 500 responses.
 
-After the quick start:
-- ✅ Azure Monitor alert fires (check Alerts page in portal)
-- ✅ SRE Agent investigates automatically
-- ✅ Application Insights shows failed requests + exceptions + traces
-- ✅ Incident summary generated with evidence links
-- ✅ The handoff chain completes in investigate → summary → operator-update order
-- ✅ Neither chain agent claims a remediation was performed
-- ✅ Operator can confirm recovery state
-- ✅ Incident record ready for escalation
+The checked-in `dev` environment is **S2 / High / Autonomous**, not S4. Do not
+repurpose it without reviewing the impact. Create
+`infra/terraform/environments/s4lab.tfvars` and a matching
+`infra/terraform/backend/s4lab.backend.tfvars` using your own resource names,
+administrator IDs, and existing Terraform state storage with a unique state key.
+Set these values in the environment file:
 
----
-
-## Cleanup
-
-```bash
-curl --fail --silent --show-error \
-  -X POST "$APP_URL/api/simulate/reset"
+```hcl
+scenario                       = "s4"
+runtime                        = "webapp"
+access_level                   = "Low"
+action_mode                    = "Review"
+webapp_port                    = 8080
+enable_app_insights_connector  = true
+enable_log_analytics_connector = true
+enable_azure_monitor_connector = true
+enable_service_now_connector   = false
 ```
 
----
+With Azure CLI, Terraform, `jq`, Python 3 and PyYAML available, and Azure
+authentication and permissions configured, initialize the backend, create
+and review the plan, then deploy it from the repository root:
 
-## Next: What Comes After S4
+<details>
+<summary>Deployment commands</summary>
 
-- **S5 — PIM Audit**: Compliance and security audit scenarios
-- **S6 — Front Door Incident Response**: CDN-layer incident investigation
+```bash
+terraform -chdir=infra/terraform init -reconfigure -backend-config=backend/s4lab.backend.tfvars
+terraform -chdir=infra/terraform plan -var-file=environments/s4lab.tfvars -out=tfplan
+terraform -chdir=infra/terraform show tfplan
+bash scripts/deploy.sh s4lab tfplan # only after reviewing the plan
+```
 
-## Knowledge Base
+The script registers the S4 response plan and builds the application image.
+</details>
 
-- [http-500-errors.md](../../knowledge-base/http-500-errors.md)
-- [incident-report.md](../../knowledge-base/incident-report.md)
-- [on-call-handoff.md](../../knowledge-base/on-call-handoff.md)
-- [orders-architecture.md](../../knowledge-base/orders-architecture.md)
+The GitHub workflow only accepts its listed environments and uses the selected
+repository revision; local edits alone do not change a workflow run.
+
+## 2. Simulate an incident
+
+1. In the Azure portal, open the isolated `conference-web-*` App Service.
+   Open its default domain and check that `/health` is healthy.
+2. Open `/api/orders/fail` on the same domain and refresh it at least 10 times.
+   Each request deliberately returns HTTP 500; no orders are created.
+3. In Azure Monitor, look for **Orders API HTTP 5xx spike**. It evaluates every
+   five minutes and fires for more than five failed requests in a five-minute
+   window; telemetry ingestion can add delay. If needed, repeat the refreshes
+   and check the failed-request count in Application Insights.
+
+## 3. Review the investigation
+
+In [Azure SRE Agent](https://sre.azure.com), open the alert investigation thread.
+Check the evidence and whether the configured handoff completed:
+
+```text
+alert-investigator → incident-summary-agent → incident-comms-agent
+```
+
+Confirm the summary distinguishes evidence from suspected cause and provides
+an operator-ready next step. Do not assume remediation occurred. If no thread
+appears, check the Azure Monitor connector and the `s4-orders-api-errors`
+response plan. Handoffs may be unavailable in workspace mode; inspect the
+thread rather than assuming every agent ran.
+
+## 4. Verify and clean up
+
+Stop refreshing the test endpoint and check `/health` again. The test endpoint
+always returns 500, but does not change application settings or break normal
+orders. Confirm the alert resolves after the evaluation window. Clean up the
+isolated resources and state using your approved process when finished.
+
+## Optional: GitHub issue trigger
+
+This separate **public preview** exercise does not start the alert handoff.
+Use a dedicated test repository with Issues enabled and an eligible
+owner, organization member, or collaborator account.
+
+1. In the agent portal, authorize the repository under **Builder > Code access**
+   and wait for indexing.
+2. In **Builder > Agent Canvas**, create `lab-issue-reader` to summarize issues,
+   identify missing evidence, and suggest next steps. Select only read-only
+   tools and verify its policies block writes. Do not use `issue-triager`,
+   which can update issues and post comments. Stop if read-only access cannot
+   be enforced.
+3. Under **Automation > Create > Connector trigger**, choose **Respond to new
+   GitHub issue**, the test repository, and `lab-issue-reader`. Review scope
+   and polling, then save.
+4. Create a new issue titled `[Lab] Orders API errors` with a synthetic failure
+   description and a request to summarize it without making changes.
+5. Inspect the trigger thread and tool calls to confirm the summary and that
+   no issue or Azure resources were changed.
+
+Only eligible new issues created after activation are processed; delivery may
+be retried. If no thread appears, check indexing, author eligibility, scope,
+and polling. Disable or delete the trigger, handle the test issue per repository
+policy, and remove the custom agent when finished. Already accepted work may
+continue after the trigger is disabled.
+
+[Connector trigger documentation](https://sre.azure.com/docs/capabilities/connector-triggers)
