@@ -36,9 +36,12 @@ permissions:
   id-token: write
 
 jobs:
-  deploy:
+  plan:
+    if: github.event_name == 'schedule' || inputs.plan || inputs.apply
     runs-on: ubuntu-latest
-    env:
+    outputs:
+      artifact_name: terraform-plan-${{ github.run_id }}-${{ github.run_attempt }}
+    env: &terraform_env
       ENVIRONMENT: ${{ inputs.environment || 'sbox' }}
       RUNTIME: ${{ inputs.runtime || 'containerapps' }}
       ARM_USE_OIDC: "true"
@@ -61,13 +64,8 @@ jobs:
       - name: Install Terraform
         uses: hashicorp/setup-terraform@v3.1.0
         with:
+          terraform_version: 1.15.7
           terraform_wrapper: false
-
-      - name: Install kubectl
-        uses: azure/setup-kubectl@v4
-
-      - name: Install Python dependencies
-        run: pip install pyyaml
 
       - name: Terraform init
         run: terraform -chdir=infra/terraform/components init -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
@@ -76,9 +74,83 @@ jobs:
         run: terraform -chdir=infra/terraform/components validate
 
       - name: Terraform plan
-        if: github.event_name == 'schedule' || inputs.plan || inputs.apply
         run: terraform -chdir=infra/terraform/components plan -out=tfplan -var-file=../environments/${{ env.ENVIRONMENT }}.tfvars -var="runtime=${RUNTIME}"
 
+      - name: Encrypt Terraform plan
+        env:
+          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
+        run: |
+          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --symmetric --cipher-algo AES256 \
+            --output infra/terraform/components/tfplan.gpg infra/terraform/components/tfplan \
+            3<<<"$TF_PLAN_ENCRYPTION_KEY"
+
+      - name: Upload encrypted plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            infra/terraform/components/tfplan.gpg
+            infra/terraform/components/.terraform.lock.hcl
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  approval:
+    if: github.event_name == 'schedule' || inputs.apply
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: terraform-apply
+    steps:
+      - name: Confirm approval
+        run: echo "Terraform deployment approved."
+
+  deploy:
+    if: github.event_name == 'schedule' || inputs.apply
+    needs: [plan, approval]
+    runs-on: ubuntu-latest
+    env: *terraform_env
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Azure CLI login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3.1.0
+        with:
+          terraform_version: 1.15.7
+          terraform_wrapper: false
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Install Python dependencies
+        run: pip install pyyaml
+
+      - name: Download encrypted plan
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.artifact_name }}
+          path: infra/terraform/components
+
+      - name: Terraform init
+        run: terraform -chdir=infra/terraform/components init -lockfile=readonly -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
+
+      - name: Decrypt Terraform plan
+        env:
+          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
+        run: |
+          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --decrypt --output infra/terraform/components/tfplan infra/terraform/components/tfplan.gpg \
+            3<<<"$TF_PLAN_ENCRYPTION_KEY"
+
       - name: Deploy
-        if: github.event_name == 'schedule' || inputs.apply
         run: bash scripts/deploy.sh "${ENVIRONMENT}" tfplan
