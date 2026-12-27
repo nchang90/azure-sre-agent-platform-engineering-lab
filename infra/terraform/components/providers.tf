@@ -20,7 +20,7 @@ terraform {
     }
   }
 
-  # backend "azurerm" {}
+  backend "azurerm" {}
 }
 
 provider "azapi" {}
