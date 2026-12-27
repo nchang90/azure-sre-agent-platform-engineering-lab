@@ -35,71 +35,8 @@ import os
 import re
 import sys
 
-# Shared grants. Several skills differ only by an extra tool, so name the common
-# set once rather than repeating it per skill.
-READ_ONLY_DIAGNOSTICS = [
-    "SearchMemory",
-    "RunAzCliReadCommands",
-    "GetAzCliHelp",
-    "QueryLogAnalyticsByWorkspaceId",
-    "QueryAppInsightsByResourceId",
-    "ExecutePythonCode",
-]
-
-CONTAINERAPPS_DIAGNOSTICS = [
-    "SearchMemory",
-    "RunAzCliReadCommands",
-    "RunAzCliWriteCommands",
-    "GetAzCliHelp",
-    "QueryLogAnalyticsByWorkspaceId",
-    "QueryAppInsightsByResourceId",
-    "ExecutePythonCode",
-]
-
-SKILL_TOOLS = {
-    "aks-change-triage-rollback": [
-        "SearchMemory",
-        "RunAzCliReadCommands",
-        "RunAzCliWriteCommands",
-        "QueryLogAnalyticsByWorkspaceId",
-        "QueryAppInsightsByResourceId",
-    ],
-    "azure-cost": [
-        "SearchMemory",
-        "RunAzCliReadCommands",
-        "GetAzCliHelp",
-    ],
-    "azure-kubernetes": [
-        "SearchMemory",
-        "RunAzCliReadCommands",
-        "RunAzCliWriteCommands",
-        "GetAzCliHelp",
-    ],
-    "containerapps-500-diagnostics": CONTAINERAPPS_DIAGNOSTICS,
-    "containerapps-latency-diagnostics": CONTAINERAPPS_DIAGNOSTICS,
-    "evidence-before-after": READ_ONLY_DIAGNOSTICS,
-    "incident-orchestrator-coordination": [
-        "SearchMemory",
-    ],
-    "incident-root-cause-analysis": READ_ONLY_DIAGNOSTICS,
-    "investigate-azure-alerts": [
-        "SearchMemory",
-        "RunAzCliReadCommands",
-        "QueryAppInsightsUsingAppId",
-        "QueryLogAnalyticsByWorkspaceId",
-    ],
-    "servicenow-incident-update": [
-        "SearchMemory",
-        "UpdateServiceNowIncident",
-        "UploadServiceNowAttachment",
-    ],
-    "triage-app-errors": [
-        "SearchMemory",
-        "QueryAppInsightsByResourceId",
-        "QueryAppInsightsUsingAppId",
-        "QueryLogAnalyticsByWorkspaceId",
-    ],
-}
+with open(os.path.join(os.path.dirname(__file__), "skill-tools.json"), encoding="utf-8") as skill_tools_file:
+    SKILL_TOOLS = json.load(skill_tools_file)
 
 
 def build_agent(path):

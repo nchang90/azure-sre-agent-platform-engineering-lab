@@ -1,0 +1,13 @@
+{
+  "aks-change-triage-rollback": ["SearchMemory", "RunAzCliReadCommands", "RunAzCliWriteCommands", "QueryLogAnalyticsByWorkspaceId", "QueryAppInsightsByResourceId"],
+  "azure-cost": ["SearchMemory", "RunAzCliReadCommands", "GetAzCliHelp"],
+  "azure-kubernetes": ["SearchMemory", "RunAzCliReadCommands", "RunAzCliWriteCommands", "GetAzCliHelp"],
+  "containerapps-500-diagnostics": ["SearchMemory", "RunAzCliReadCommands", "RunAzCliWriteCommands", "GetAzCliHelp", "QueryLogAnalyticsByWorkspaceId", "QueryAppInsightsByResourceId", "ExecutePythonCode"],
+  "containerapps-latency-diagnostics": ["SearchMemory", "RunAzCliReadCommands", "RunAzCliWriteCommands", "GetAzCliHelp", "QueryLogAnalyticsByWorkspaceId", "QueryAppInsightsByResourceId", "ExecutePythonCode"],
+  "evidence-before-after": ["SearchMemory", "RunAzCliReadCommands", "GetAzCliHelp", "QueryLogAnalyticsByWorkspaceId", "QueryAppInsightsByResourceId", "ExecutePythonCode"],
+  "incident-orchestrator-coordination": ["SearchMemory"],
+  "incident-root-cause-analysis": ["SearchMemory", "RunAzCliReadCommands", "GetAzCliHelp", "QueryLogAnalyticsByWorkspaceId", "QueryAppInsightsByResourceId", "ExecutePythonCode"],
+  "investigate-azure-alerts": ["SearchMemory", "RunAzCliReadCommands", "QueryAppInsightsUsingAppId", "QueryLogAnalyticsByWorkspaceId"],
+  "servicenow-incident-update": ["SearchMemory", "UpdateServiceNowIncident", "UploadServiceNowAttachment"],
+  "triage-app-errors": ["SearchMemory", "QueryAppInsightsByResourceId", "QueryAppInsightsUsingAppId", "QueryLogAnalyticsByWorkspaceId"]
+}

@@ -179,8 +179,6 @@ spec:
   tools:
     - QueryLogAnalyticsByWorkspaceId
     - SendOutlookEmail
-  handoff_description: |+
-
-
+  handoff_description: Audits Entra PIM elevations and correlates authorization and activity evidence.
   agent_type: Autonomous
   enable_skills: false

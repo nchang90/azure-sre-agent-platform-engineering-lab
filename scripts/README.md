@@ -11,6 +11,8 @@ Automation and deployment utilities.
 
 The deployment script is driven by [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)
 and reads resource details from `terraform output`.
+For optional Terraform ownership of data-plane resources, including how to avoid
+conflicting script writes, see [`infra/terraform/components/data-plane/README.md`](../infra/terraform/components/data-plane/README.md).
 
 ## Usage
 
