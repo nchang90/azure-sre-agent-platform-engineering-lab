@@ -1,0 +1,88 @@
+variable "sreagent_data_agent_resource_id" {
+  type        = string
+  description = "Resource ID of an existing SRE Agent from the control-plane Terraform state."
+}
+
+variable "runtime_stack" {
+  type        = string
+  description = "Application runtime used to select the S2 common prompt."
+  default     = "containerapps"
+
+  validation {
+    condition     = contains(["containerapps", "webapp"], var.runtime_stack)
+    error_message = "runtime_stack must be containerapps or webapp."
+  }
+}
+
+variable "sreagent_data_common_prompts" {
+  type        = set(string)
+  description = "Common prompt names selected by the current environment's catalog."
+  default     = []
+
+  validation {
+    condition = length(setsubtract(var.sreagent_data_common_prompts, toset([
+      "investigation-guidelines",
+      "safety-rules",
+      "s2-orders-api-runtime",
+      "s3-aks-incident",
+      "s4-alert-response",
+    ]))) == 0
+    error_message = "common_prompts contains an unknown catalog entry."
+  }
+
+}
+
+variable "sreagent_data_skills" {
+  type        = set(string)
+  description = "Skills selected by the current environment's catalog; empty until explicitly adopted."
+  default     = []
+
+  validation {
+    condition = length(setsubtract(var.sreagent_data_skills, toset([
+      "aks-change-triage-rollback", "azure-cost", "azure-kubernetes",
+      "containerapps-500-diagnostics", "containerapps-latency-diagnostics",
+      "evidence-before-after", "incident-orchestrator-coordination",
+      "incident-root-cause-analysis", "investigate-azure-alerts",
+      "servicenow-incident-update", "triage-app-errors",
+    ]))) == 0
+    error_message = "skills contains an unknown catalog entry."
+  }
+}
+
+variable "sreagent_data_subagents" {
+  type        = set(string)
+  description = "Subagents selected by the current environment's catalog; empty until explicitly adopted."
+  default     = []
+
+  validation {
+    condition = length(setsubtract(var.sreagent_data_subagents, toset([
+      "aks-remediator", "aks-triage-agent", "alert-investigator",
+      "incident-comms-agent", "incident-orchestrator", "incident-summary-agent",
+      "issue-triager", "pim-elevation", "triage-agent",
+    ]))) == 0
+    error_message = "subagents contains an unknown catalog entry."
+  }
+
+}
+
+variable "sreagent_data_knowledge_files" {
+  type        = set(string)
+  description = "Knowledge files selected by the current environment's catalog; empty until explicitly adopted."
+  default     = []
+
+  validation {
+    condition = length(setsubtract(var.sreagent_data_knowledge_files, toset([
+      "aks-network-connectivity.md", "aks-pod-failures.md",
+      "aks-resource-exhaustion.md", "github-issue-triage.md",
+      "http-500-errors.md", "incident-report.md", "on-call-handoff.md",
+      "orders-architecture.md",
+    ]))) == 0
+    error_message = "knowledge_files contains an unknown catalog entry."
+  }
+}
+
+variable "sreagent_data_repository_url" {
+  type        = string
+  description = "Canonical HTTPS URL of the GitHub repository; null leaves it script-managed."
+  default     = null
+}
