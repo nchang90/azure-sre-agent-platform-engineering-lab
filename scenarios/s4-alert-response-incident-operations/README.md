@@ -40,9 +40,9 @@ and review the plan, then deploy it from the repository root:
 <summary>Deployment commands</summary>
 
 ```bash
-terraform -chdir=infra/terraform init -reconfigure -backend-config=backend/s4lab.backend.tfvars
-terraform -chdir=infra/terraform plan -var-file=environments/s4lab.tfvars -out=tfplan
-terraform -chdir=infra/terraform show tfplan
+terraform -chdir=infra/terraform/components init -reconfigure -backend-config=../backend/s4lab.backend.tfvars
+terraform -chdir=infra/terraform/components plan -var-file=../environments/s4lab.tfvars -out=tfplan
+terraform -chdir=infra/terraform/components show tfplan
 bash scripts/deploy.sh s4lab tfplan # only after reviewing the plan
 ```
 

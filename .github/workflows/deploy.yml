@@ -70,14 +70,14 @@ jobs:
         run: pip install pyyaml
 
       - name: Terraform init
-        run: terraform -chdir=infra/terraform init -backend-config=backend/${{ env.ENVIRONMENT }}.backend.tfvars
+        run: terraform -chdir=infra/terraform/components init -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
 
       - name: Terraform validate
-        run: terraform -chdir=infra/terraform validate
+        run: terraform -chdir=infra/terraform/components validate
 
       - name: Terraform plan
         if: github.event_name == 'schedule' || inputs.plan || inputs.apply
-        run: terraform -chdir=infra/terraform plan -out=tfplan -var-file=environments/${{ env.ENVIRONMENT }}.tfvars -var="runtime=${RUNTIME}"
+        run: terraform -chdir=infra/terraform/components plan -out=tfplan -var-file=../environments/${{ env.ENVIRONMENT }}.tfvars -var="runtime=${RUNTIME}"
 
       - name: Deploy
         if: github.event_name == 'schedule' || inputs.apply

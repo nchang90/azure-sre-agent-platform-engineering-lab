@@ -69,8 +69,16 @@ parse_args() {
 }
 
 require_tools() {
+  local flag value
   command -v jq >/dev/null || die "jq not found"
   command -v "$PYTHON" >/dev/null || die "Python not found: $PYTHON"
+  for flag in SREAGENT_TERRAFORM_COMMON_PROMPTS SREAGENT_TERRAFORM_SKILLS SREAGENT_TERRAFORM_SUBAGENTS SREAGENT_TERRAFORM_KNOWLEDGE SREAGENT_TERRAFORM_REPOSITORY; do
+    value="${!flag:-false}"
+    case "$value" in
+      true|false) ;;
+      *) die "$flag must be true or false." ;;
+    esac
+  done
 }
 
 tfvar() {
@@ -101,7 +109,7 @@ resolve_runtime_stack() {
     return
   fi
 
-  runtime="$(terraform -chdir=infra/terraform output -raw runtime_stack 2>/dev/null | tr -d '\r' || true)"
+  runtime="$(terraform -chdir=infra/terraform/components output -raw runtime_stack 2>/dev/null | tr -d '\r' || true)"
   if [[ "$runtime" == "webapp" || "$runtime" == "containerapps" || "$runtime" == "aks" || "$runtime" == "none" ]]; then
     printf '%s\n' "$runtime"
     return
@@ -122,7 +130,7 @@ configure_environment() {
   log "Selecting Terraform environment: $ENVIRONMENT"
   SCENARIO="$(tfvar scenario | tr '[:upper:]' '[:lower:]')"
   [[ -n "$SCENARIO" ]] || die "scenario is required in $TFVARS_FILE (expected s1, s2, s3, s4, or s5)."
-  terraform -chdir=infra/terraform init -reconfigure -backend-config="$backend_file" >/dev/null
+  terraform -chdir=infra/terraform/components init -reconfigure -backend-config="../$backend_file" >/dev/null
   RUNTIME_STACK="$(resolve_runtime_stack "$SCENARIO")"
   case "$RUNTIME_STACK" in
     containerapps|aks|webapp|none) ;;
@@ -154,7 +162,7 @@ load_context_from_terraform() {
   log "Loading Terraform outputs..."
   local tf_out tf_err endpoint
   tf_err="$TMP_DIR/terraform-output.err"
-  tf_out="$(terraform -chdir=infra/terraform output -json 2>"$tf_err" || true)"
+  tf_out="$(terraform -chdir=infra/terraform/components output -json 2>"$tf_err" || true)"
   [[ -n "$tf_out" ]] || die "Terraform outputs missing. Run terraform apply for this environment first. Details: $(tr '\n' ' ' <"$tf_err")"
 
   AGENT_ID="$(jq -r '.agent_id.value // empty' <<<"$tf_out")"
@@ -566,18 +574,41 @@ main() {
 
   ok "Agent: $AGENT_ENDPOINT"
   auth
-  upload_knowledge_base
-  upload_common_prompts
-  cleanup_out_of_scope "Common prompt" "/api/v2/extendedAgent/commonprompts" ALL_COMMON_PROMPT_NAMES COMMON_PROMPT_NAMES
+  if [[ "${SREAGENT_TERRAFORM_KNOWLEDGE:-false}" == "true" ]]; then
+    log "Knowledge files are managed separately by Terraform; skipping upload."
+  else
+    upload_knowledge_base
+  fi
+  case "${SREAGENT_TERRAFORM_COMMON_PROMPTS:-false}" in
+    true)
+      log "Common prompts are managed separately by Terraform; skipping upload and cleanup."
+      ;;
+    false)
+      upload_common_prompts
+      cleanup_out_of_scope "Common prompt" "/api/v2/extendedAgent/commonprompts" ALL_COMMON_PROMPT_NAMES COMMON_PROMPT_NAMES
+      ;;
+  esac
   upload_hooks
   cleanup_out_of_scope "Hook" "/api/v2/extendedAgent/hooks" ALL_HOOK_NAMES HOOK_NAMES
-  register_repo
+  if [[ "${SREAGENT_TERRAFORM_REPOSITORY:-false}" == "true" ]]; then
+    log "Repository is managed separately by Terraform; skipping registration."
+  else
+    register_repo
+  fi
   upload_tools
   cleanup_out_of_scope "Tool" "/api/v2/extendedAgent/tools" ALL_TOOL_NAMES TOOL_NAMES
-  upload_skills
-  cleanup_out_of_scope "Skill" "/api/v2/extendedAgent/skills" ALL_SKILL_NAMES SKILL_NAMES
-  register_subagents
-  cleanup_out_of_scope "Subagent" "/api/v2/extendedAgent/agents" ALL_SUBAGENT_NAMES SUBAGENT_NAMES
+  if [[ "${SREAGENT_TERRAFORM_SKILLS:-false}" == "true" ]]; then
+    log "Skills are managed separately by Terraform; skipping upload and cleanup."
+  else
+    upload_skills
+    cleanup_out_of_scope "Skill" "/api/v2/extendedAgent/skills" ALL_SKILL_NAMES SKILL_NAMES
+  fi
+  if [[ "${SREAGENT_TERRAFORM_SUBAGENTS:-false}" == "true" ]]; then
+    log "Subagents are managed separately by Terraform; skipping registration and cleanup."
+  else
+    register_subagents
+    cleanup_out_of_scope "Subagent" "/api/v2/extendedAgent/agents" ALL_SUBAGENT_NAMES SUBAGENT_NAMES
+  fi
   verify_incident_platform
   create_response_plans
   cleanup_unselected_response_plans

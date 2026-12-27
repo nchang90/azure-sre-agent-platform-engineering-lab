@@ -18,7 +18,7 @@ terraform_apply() {
   local output exit_code
 
   set +e
-  output="$(terraform -chdir=infra/terraform apply -auto-approve "$PLAN_FILE" 2>&1)"
+  output="$(terraform -chdir=infra/terraform/components apply -auto-approve "$PLAN_FILE" 2>&1)"
   exit_code=$?
   set -e
   echo "$output"
@@ -28,7 +28,7 @@ terraform_apply() {
   if grep -qi "workspace could not be found" <<<"$output"; then
     log "Terraform apply hit a transient workspace lookup issue; retrying once..."
     sleep 10
-    terraform -chdir=infra/terraform apply -auto-approve "$PLAN_FILE"
+    terraform -chdir=infra/terraform/components apply -auto-approve "$PLAN_FILE"
   else
     return "$exit_code"
   fi
@@ -108,7 +108,7 @@ build_and_update_images() {
 
 log "Applying Terraform plan for $ENVIRONMENT..."
 terraform_apply
-TF_OUT="$(terraform -chdir=infra/terraform output -json)"
+TF_OUT="$(terraform -chdir=infra/terraform/components output -json)"
 RUNTIME_STACK_OVERRIDE="$(read_tf runtime_stack)" bash "$SCRIPT_DIR/apply-extras.sh" "$ENVIRONMENT"
 deploy_aks_workload
 build_and_update_images

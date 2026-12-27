@@ -14,11 +14,15 @@ jobs:
         with:
           terraform_version: 1.7.5
       - name: Terraform fmt
-        run: terraform -chdir=infra/terraform fmt -check -recursive
+        run: terraform -chdir=infra/terraform/components fmt -check -recursive
       - name: Terraform init (no backend)
-        run: terraform -chdir=infra/terraform init -backend=false
+        run: terraform -chdir=infra/terraform/components init -backend=false
       - name: Terraform validate
-        run: terraform -chdir=infra/terraform validate -no-color
+        run: terraform -chdir=infra/terraform/components validate -no-color
+      - name: Data-plane Terraform validation
+        run: |
+          terraform -chdir=infra/terraform/components/data-plane init -backend=false -input=false
+          terraform -chdir=infra/terraform/components/data-plane validate -no-color
 
   shellcheck:
     runs-on: ubuntu-latest

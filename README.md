@@ -2,7 +2,7 @@
 
 Hands-on Azure SRE Agent lab with six progressive incident scenarios.
 
-**Prerequisites:** [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Terraform 1.5+](https://developer.hashicorp.com/terraform/install), and an identity that can create role assignments at the target scopes (Owner or User Access Administrator) — see [`infra/terraform/rbac.tf`](infra/terraform/rbac.tf).
+**Prerequisites:** [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Terraform 1.7+](https://developer.hashicorp.com/terraform/install), and an identity that can create role assignments at the target scopes (Owner or User Access Administrator) — see [`infra/terraform/components/rbac.tf`](infra/terraform/components/rbac.tf).
 
 ## Scenarios
 
@@ -27,6 +27,7 @@ Steps and tfvars guidance: [scenarios/README.md](scenarios/README.md).
 For direct Terraform deployments, select `-var="runtime=webapp"` for the App Service scenarios or `-var="runtime=aks"` for the AKS scenario. Without a runtime selection, Terraform defaults to Container Apps (S5 remains monitoring-only).
 
 State lives in the `tfstate` container of the `terraformstatesboxprd` storage account (`terraform-tfstate` resource group), one key per environment — see [`infra/terraform/backend/`](infra/terraform/backend/).
+The infrastructure Terraform root is [`infra/terraform/components/`](infra/terraform/components/); optional SRE Agent data-plane management uses its [separate root](infra/terraform/components/data-plane/README.md).
 
 Workflows authenticate with workload identity federation, no client secrets: the `uami-github` identity is pinned to `refs/heads/main`, and `ARM_USE_OIDC=true` plus `ARM_CLIENT_ID`/`ARM_TENANT_ID`/`ARM_SUBSCRIPTION_ID` covers both the providers and the state backend. To add a branch, add another federated credential rather than loosening the subject.
 
