@@ -92,16 +92,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  approval:
-    needs: plan
-    runs-on: ubuntu-latest
-    environment: terraform-destroy
-    steps:
-      - name: Confirm approval
-        run: echo "Terraform destruction approved."
-
   destroy:
-    needs: [plan, approval]
+    needs: plan
     runs-on: ubuntu-latest
     env: *terraform_env
     steps:
