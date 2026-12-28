@@ -34,7 +34,8 @@ Enforced in layers: [`AGENTS.md`](../AGENTS.md) and [`.github/copilot-instructio
 
 ## Scenario changes
 
-- S1–S6: no functional change; governed by the shared safety prompt and instructions.
+- S2–S6: no functional change; the shared `safety-rules` prompt reaches every subagent registered by `apply-extras.sh` (re-run it to apply).
+- S1: deployed by `azd`/Bicep with no subagents or common prompts, so the rule must be added to the agent's instructions manually (see the S1 README).
 
 ## Manual configuration (not doable from the repo)
 

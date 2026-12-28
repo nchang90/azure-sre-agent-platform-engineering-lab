@@ -116,6 +116,20 @@ If access or configuration cannot be verified, record it as unknown.
 **Check:** You can explain the subnet restriction and the difference between
 network access and identity permissions.
 
+## Git safety for the agent
+
+The S1 Bicep stack creates only the agent; it does not register subagents or
+the shared `safety-rules` prompt, and it does not connect a GitHub repository.
+Before connecting GitHub or giving the agent any custom instructions, add this
+to the agent's instructions in the portal:
+
+> Never push or commit to `main` or `master`, never merge a pull request, never
+> approve your own pull request, and never bypass branch protection. Record code
+> changes as a GitHub issue; a human implements and merges them.
+
+If you connect GitHub, grant read and issues access only. See
+[docs/agent-governance.md](../../docs/agent-governance.md).
+
 ## Clean up
 
 When finished, verify the selected `azd` environment and subscription contain
