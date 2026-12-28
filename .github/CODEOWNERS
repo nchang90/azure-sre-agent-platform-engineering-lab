@@ -1,0 +1,6 @@
+# Human code owners must approve changes to governance and delivery paths.
+/AGENTS.md                      @nchang90
+/.github/                       @nchang90
+/docs/agent-governance.md       @nchang90
+/infra/                         @nchang90
+/scripts/                       @nchang90

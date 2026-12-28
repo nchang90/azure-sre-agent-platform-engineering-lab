@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   terraform:
     runs-on: ubuntu-latest
@@ -36,6 +39,42 @@ jobs:
             shellcheck scripts/*.sh
           else
             echo "No shell scripts to lint"
+          fi
+
+  kubernetes-manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Render Flux-reconciled manifests
+        run: |
+          pip install --quiet pyyaml
+          python3 - <<'PY'
+          import sys, yaml
+          docs = [d for f in ("infra/k8s/kustomization.yaml", "infra/flux/gitrepository.yaml", "infra/flux/kustomization.yaml")
+                  for d in yaml.safe_load_all(open(f)) if d]
+          res = yaml.safe_load(open("infra/k8s/kustomization.yaml"))["resources"]
+          for r in res:
+              list(yaml.safe_load_all(open("infra/k8s/" + r)))
+          print("OK:", len(docs), "documents;", "reconciled:", res)
+          PY
+
+  governance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Governance files present and rules intact
+        run: |
+          for f in AGENTS.md .github/copilot-instructions.md .github/CODEOWNERS docs/agent-governance.md .github/rulesets/protect-default-branch.json; do
+            test -s "$f" || { echo "missing $f"; exit 1; }
+          done
+          python3 -m json.tool .github/rulesets/protect-default-branch.json > /dev/null
+          grep -q "Never commit or push directly to" AGENTS.md
+          grep -q "Never commit or push directly to" .github/copilot-instructions.md
+      - name: Workflows must not push to default branch or self-merge
+        run: |
+          files=$(ls .github/workflows/*.yml | grep -v -e '\.lock\.yml$' -e 'validate\.yml$' || true)
+          if [ -n "$files" ] && grep -nE "git push[^#]*(main|master)\b|gh pr merge|--auto|merge_pull_request" $files; then
+            echo "Forbidden push/merge pattern in workflow"; exit 1
           fi
 
   markdownlint:

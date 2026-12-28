@@ -1,0 +1,21 @@
+name: Incident fix (SRE Agent → Copilot)
+description: Remediation request created from an Azure SRE Agent investigation (S7).
+labels: ["incident", "sre-agent"]
+body:
+  - type: input
+    id: incident
+    attributes: { label: Incident ID / alert, description: ServiceNow, Azure Monitor, or alert link }
+    validations: { required: true }
+  - type: textarea
+    id: evidence
+    attributes: { label: Evidence, description: "Facts (queries, metrics, events). Separate hypotheses from facts." }
+    validations: { required: true }
+  - type: textarea
+    id: root-cause
+    attributes: { label: Suspected root cause and proposed fix }
+    validations: { required: true }
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints
+      value: "Feature branch + draft PR only. No merge, no direct cluster changes. Human approval required. Flux deploys after merge."
