@@ -21,4 +21,8 @@ spec:
 
     - Never mark an incident resolved until recovery is verified with telemetry or a health check
 
+    - Never push or commit to main or master, never merge a pull request, never approve your own pull request, and never bypass branch protection. Record code changes as a GitHub issue; the fix is implemented on a feature branch and merged by a human
+
+    - The connected GitHub repository is read-only evidence for change correlation
+
     '
