@@ -17,6 +17,7 @@ everything else builds on and emits outputs the Terraform layer
 | Base SRE Agent | `Microsoft.App/agents@2026-01-01` | `sre-agent.bicep` | Mirrors Microsoft's official `agent-core.bicep` |
 | RBAC | `Microsoft.Authorization/roleAssignments` | `sre-agent.bicep` | Monitoring Reader + Log Analytics Reader on the RG, SRE Agent Administrator |
 | VNet (1 × /27) | `Microsoft.Network/virtualNetworks` | `network.bicep` | Agent subnet delegated to `Microsoft.App/environments`, with a `Microsoft.KeyVault` service endpoint. Skipped when `SRE_ENABLE_VNET=false` |
+| Safety guardrails | `Microsoft.Resources/deploymentScripts` | `safety-guardrails.bicep` | Registers the `safety-rules` common prompt and an `s1-investigator` subagent via the agent data plane |
 | Key Vault | `Microsoft.KeyVault/vaults` | `keyvault.bicep` | Firewall denies all but the agent subnet; agent identity gets Key Vault Secrets User. Skipped when `SRE_ENABLE_VNET=false` |
 
 ## Layout
@@ -30,6 +31,7 @@ infra/bicep/
     ├── loganalytics.bicep    # Log Analytics workspace + Application Insights
     ├── containerapps.bicep   # Container Apps managed environment
     ├── network.bicep         # VNet: delegated agent subnet
+    ├── safety-guardrails.bicep # safety-rules prompt + s1-investigator subagent
     ├── keyvault.bicep        # Key Vault locked to the agent subnet
     └── sre-agent.bicep       # base SRE Agent + its RBAC (+ VNet egress config)
 ```

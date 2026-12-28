@@ -118,16 +118,15 @@ network access and identity permissions.
 
 ## Git safety for the agent
 
-The S1 Bicep stack creates only the agent; it does not register subagents or
-the shared `safety-rules` prompt, and it does not connect a GitHub repository.
-Before connecting GitHub or giving the agent any custom instructions, add this
-to the agent's instructions in the portal:
+`azd provision` also runs `infra/bicep/modules/safety-guardrails.bicep`, a
+deployment script that registers the shared `safety-rules` prompt (from
+`recipes/azmon-lawappinsights/config/common-prompts/safety-rules.yaml`) and an
+`s1-investigator` subagent that carries it. The prompt forbids pushing to
+`main`/`master` and merging PRs.
 
-> Never push or commit to `main` or `master`, never merge a pull request, never
-> approve your own pull request, and never bypass branch protection. Record code
-> changes as a GitHub issue; a human implements and merges them.
-
-If you connect GitHub, grant read and issues access only. See
+The agent's main chat is not a subagent, so for the strongest protection
+use `s1-investigator` for investigations, grant any GitHub connector read and
+issues access only, and enforce the repository ruleset. See
 [docs/agent-governance.md](../../docs/agent-governance.md).
 
 ## Clean up

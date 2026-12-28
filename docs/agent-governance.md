@@ -35,7 +35,7 @@ Enforced in layers: [`AGENTS.md`](../AGENTS.md) and [`.github/copilot-instructio
 ## Scenario changes
 
 - S2–S6: no functional change; the shared `safety-rules` prompt reaches every subagent registered by `apply-extras.sh` (re-run it to apply).
-- S1: deployed by `azd`/Bicep with no subagents or common prompts, so the rule must be added to the agent's instructions manually (see the S1 README).
+- S1: `infra/bicep/modules/safety-guardrails.bicep` (run by `azd provision`) registers `safety-rules` and an `s1-investigator` subagent carrying it. It needs the deployment-script storage/ACI to be allowed in the subscription; the main chat is not a subagent.
 
 ## Manual configuration (not doable from the repo)
 

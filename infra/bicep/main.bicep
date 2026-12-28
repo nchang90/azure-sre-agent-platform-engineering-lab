@@ -153,6 +153,19 @@ module sreAgent 'modules/sre-agent.bicep' = {
   }
 }
 
+// Registers the shared safety-rules prompt and an S1 subagent that carries it,
+// so the agent is told never to push to main/master or merge PRs.
+module safetyGuardrails 'modules/safety-guardrails.bicep' = {
+  name: 'safety-guardrails'
+  scope: rg
+  params: {
+    location: location
+    agentId: sreAgent.outputs.id
+    identityId: identity.outputs.id
+    tags: defaultTags
+  }
+}
+
 // ── Outputs for Terraform / scripts ───────────────────────────────────────────
 // azd writes these to .azure/<env>/.env (UPPER_SNAKE_CASE). The Terraform layer
 // reads them to wire the application/logic resources onto this foundation.
