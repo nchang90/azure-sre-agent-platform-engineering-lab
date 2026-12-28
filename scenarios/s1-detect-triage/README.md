@@ -116,13 +116,6 @@ If access or configuration cannot be verified, record it as unknown.
 **Check:** You can explain the subnet restriction and the difference between
 network access and identity permissions.
 
-## Git safety for the agent
-
-S1 deploys only the agent (no subagents or common prompts), so the shared
-`safety-rules` prompt does not apply here. This lab has no GitHub connector; if
-you add one, grant read and issues access only. See
-[docs/agent-governance.md](../../docs/agent-governance.md).
-
 ## Clean up
 
 When finished, verify the selected `azd` environment and subscription contain

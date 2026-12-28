@@ -5,9 +5,6 @@
 - [S3 Incident Root Cause Investigation](./s3-incident-root-cause-investigation/)
 - [S4 Alert Response and Incident Operations](./s4-alert-response-incident-operations/)
 - [S5 PIM Elevation Audit & Alignment](./s5-pim-elevation-audit/README.md)
-- [S6 Front Door Incident Response](./s6-frontdoor-incident-response/)
-
-> All scenarios follow [`AGENTS.md`](../AGENTS.md) and [`docs/agent-governance.md`](../docs/agent-governance.md): agents never push to or merge into `main`; a human approves every PR.
 
 ## Scenario steps and tfvars guidance
 
