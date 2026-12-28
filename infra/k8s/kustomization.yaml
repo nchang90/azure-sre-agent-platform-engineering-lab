@@ -1,6 +1,0 @@
-# Only the healthy manifest is reconciled by Flux (S7). The *-broken and
-# *-no-endpoints manifests are fault-injection fixtures and are excluded.
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-resources:
-  - checkout-api.yaml

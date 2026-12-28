@@ -1,14 +1,14 @@
 # Agent governance
 
-Repository-wide Git safety for all scenarios (S1–S7), human and AI.
+Repository-wide Git safety for all scenarios, human and AI.
 
-## Architecture (S7 flagship)
+## Architecture (target flow)
 
 ```text
 Azure Monitor/ServiceNow → Azure SRE Agent (read-only investigation)
   → GitHub issue → Copilot coding agent (feature branch, draft PR)
   → GitHub Actions (validate.yml) → human approval + merge
-  → Flux (read-only pull of main) → AKS
+  → deployment via the existing deploy workflow
 ```
 
 ## Rules
@@ -30,15 +30,11 @@ Enforced in layers: [`AGENTS.md`](../AGENTS.md) and [`.github/copilot-instructio
 | `validate.yml` | `contents: read` | Workflow-level default. |
 | `deploy.yml` / `destroy.yml` | `contents: read`, `id-token: write` | Unchanged; manual/scheduled, not agent-triggered. |
 | gh-aw docs drift | Existing write via safe-outputs | Creates draft PRs only; unchanged. |
-| Flux | Read-only to repo | No write secret. |
 | Humans | Merge after approval | Only path to `main`. |
 
 ## Scenario changes
 
 - S1–S6: no functional change; governed by the shared safety prompt and instructions.
-- S3/AKS: `infra/k8s/kustomization.yaml` added so Flux reconciles only `checkout-api.yaml`. Existing `kubectl apply -f <file>` usage is unaffected.
-- S7: new scenario docs, `infra/flux/`, issue template `incident-fix`.
-- S7 is documentation and GitOps manifests; it is not yet a selectable `scenario` value in Terraform or `scripts/catalog.sh`.
 
 ## Manual configuration (not doable from the repo)
 
@@ -47,9 +43,8 @@ Enforced in layers: [`AGENTS.md`](../AGENTS.md) and [`.github/copilot-instructio
 2. Disable "Allow auto-merge"; restrict who can approve/merge; require signed commits if desired.
 3. Settings → Actions → General: default workflow token to read-only; do not allow Actions to approve PRs.
 4. SRE Agent portal: authorize the GitHub connector with read + issues scope only.
-5. Flux: install on AKS with a read-only deploy key or public read access; apply `infra/flux/*.yaml`.
-6. Enable Copilot coding agent for the repo and assign `incident-fix` issues to it.
+5. Enable Copilot coding agent for the repo.
 
 ## Validation status
 
-See the PR description for what was and was not verified locally; the ruleset and Flux/Azure pieces require the manual steps above and live testing.
+See the PR description for what was and was not verified locally; the ruleset requires the manual steps above and live testing.

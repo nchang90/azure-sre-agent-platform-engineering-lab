@@ -26,7 +26,6 @@
         "required_status_checks": [
           { "context": "terraform" },
           { "context": "shellcheck" },
-          { "context": "kubernetes-manifests" },
           { "context": "governance" }
         ]
       }

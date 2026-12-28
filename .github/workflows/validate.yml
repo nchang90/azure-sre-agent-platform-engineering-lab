@@ -41,23 +41,6 @@ jobs:
             echo "No shell scripts to lint"
           fi
 
-  kubernetes-manifests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - name: Render Flux-reconciled manifests
-        run: |
-          pip install --quiet pyyaml
-          python3 - <<'PY'
-          import sys, yaml
-          docs = [d for f in ("infra/k8s/kustomization.yaml", "infra/flux/gitrepository.yaml", "infra/flux/kustomization.yaml")
-                  for d in yaml.safe_load_all(open(f)) if d]
-          res = yaml.safe_load(open("infra/k8s/kustomization.yaml"))["resources"]
-          for r in res:
-              list(yaml.safe_load_all(open("infra/k8s/" + r)))
-          print("OK:", len(docs), "documents;", "reconciled:", res)
-          PY
-
   governance:
     runs-on: ubuntu-latest
     steps:
