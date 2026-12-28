@@ -118,15 +118,9 @@ network access and identity permissions.
 
 ## Git safety for the agent
 
-`azd provision` also runs `infra/bicep/modules/safety-guardrails.bicep`, a
-deployment script that registers the shared `safety-rules` prompt (from
-`recipes/azmon-lawappinsights/config/common-prompts/safety-rules.yaml`) and an
-`s1-investigator` subagent that carries it. The prompt forbids pushing to
-`main`/`master` and merging PRs.
-
-The agent's main chat is not a subagent, so for the strongest protection
-use `s1-investigator` for investigations, grant any GitHub connector read and
-issues access only, and enforce the repository ruleset. See
+S1 deploys only the agent (no subagents or common prompts), so the shared
+`safety-rules` prompt does not apply here. This lab has no GitHub connector; if
+you add one, grant read and issues access only. See
 [docs/agent-governance.md](../../docs/agent-governance.md).
 
 ## Clean up

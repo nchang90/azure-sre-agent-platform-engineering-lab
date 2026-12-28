@@ -19,7 +19,7 @@ Azure Monitor/ServiceNow → Azure SRE Agent (read-only investigation)
 4. Human review + approval before merge (code owners, `.github/CODEOWNERS`).
 5. Least privilege everywhere.
 
-Enforced in layers: [`AGENTS.md`](../AGENTS.md) and [`.github/copilot-instructions.md`](../.github/copilot-instructions.md) (Copilot); `safety-rules.yaml` common prompt (all SRE Agent subagents in every scenario), plus reminders in `aks-remediator` and its skill; the repository ruleset (hard enforcement); and the `governance` CI job.
+Enforced in layers: [`AGENTS.md`](../AGENTS.md) and [`.github/copilot-instructions.md`](../.github/copilot-instructions.md) (Copilot); the `safety-rules.yaml` common prompt (all SRE Agent subagents registered by `apply-extras.sh`); and the repository ruleset (hard enforcement).
 
 ## Permissions
 
@@ -35,7 +35,7 @@ Enforced in layers: [`AGENTS.md`](../AGENTS.md) and [`.github/copilot-instructio
 ## Scenario changes
 
 - S2–S6: no functional change; the shared `safety-rules` prompt reaches every subagent registered by `apply-extras.sh` (re-run it to apply).
-- S1: `infra/bicep/modules/safety-guardrails.bicep` (run by `azd provision`) registers `safety-rules` and an `s1-investigator` subagent carrying it. It needs the deployment-script storage/ACI to be allowed in the subscription; the main chat is not a subagent.
+- S1: deployed by `azd`/Bicep with no subagents or common prompts, so `safety-rules` does not apply; no GitHub connector is configured.
 
 ## Manual configuration (not doable from the repo)
 

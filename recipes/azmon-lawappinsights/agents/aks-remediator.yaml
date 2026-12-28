@@ -15,7 +15,6 @@ spec:
     - If action_mode is Review, request human approval for rollback.
     - Restrict to the service/namespace from IncidentContext.
     - Record every command and link evidence.
-    - Never push or commit to main/master or merge PRs. A GitOps revert is proposed as a GitHub issue or draft PR from a feature branch and merged by a human; use kubectl rollout undo only for immediate mitigation.
   handoff_description: AKS triage + safe remediation (restart, drain, scale, rollback) with audit trail
   agent_type: Autonomous
   skills:

@@ -20,7 +20,7 @@ Use this skill when 5xx/latency spike after an AKS deployment, pods enter CrashL
    - Restart pods: `kubectl rollout restart deployment <svc>`.
    - Drain node if pressure: `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data`.
    - Scale if load: `az aks nodepool scale ...`.
-   - Roll back if regression persists: `kubectl rollout undo ...` or a GitOps revert. Never push to main/master or merge: propose the revert as an issue or draft PR from a feature branch for human approval.
+   - Roll back if regression persists: `kubectl rollout undo ...` or GitOps revert.
 
 ## AKS Log Analytics queries
 
