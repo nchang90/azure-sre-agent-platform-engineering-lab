@@ -1,7 +1,7 @@
 resource "azapi_resource" "sre_agent" {
   count                     = var.deploy_sre_agent ? 1 : 0
   schema_validation_enabled = false
-  type                      = "Microsoft.App/agents@2025-05-01-preview"
+  type                      = local.s3_checkout_a2a ? "Microsoft.App/agents@2026-11-01-preview" : "Microsoft.App/agents@2025-05-01-preview"
   name                      = var.agent_name
   location                  = var.location
   parent_id                 = azurerm_resource_group.agent.id
@@ -50,13 +50,13 @@ resource "azapi_resource" "sre_agent" {
         type           = "AzMonitor"
         connectionName = "azmonitor"
       }
-      experimentalSettings = {
+      experimentalSettings = merge({
         EnableWorkspaceTools = true
         EnableHttpTriggers   = true
         EnableV2AgentLoop    = true
         EnableDevOpsTools    = true
         EnablePythonTools    = true
-      }
+      }, local.s3_checkout_a2a ? { EnableA2A = true } : {})
       # VNet integration (free: no NICs are created in the subscription). Sandbox
       # traffic to Azure goes through the subnet; package registries, GitHub and
       # remote MCP stay on the managed path so no NAT gateway or firewall is needed.
@@ -84,4 +84,11 @@ resource "azapi_resource" "sre_agent" {
     azurerm_role_assignment.self_log_reader,
     azurerm_subnet.agent,
   ]
+
+  lifecycle {
+    precondition {
+      condition     = !var.enable_s3_checkout_a2a || local.s3_checkout_a2a
+      error_message = "enable_s3_checkout_a2a requires scenario s3, runtime aks and deploy_sre_agent."
+    }
+  }
 }

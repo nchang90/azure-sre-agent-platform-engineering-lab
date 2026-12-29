@@ -27,6 +27,7 @@ locals {
   webapps_enabled = local.effective_runtime == "webapp"
   aks_enabled     = local.effective_runtime == "aks"
   images_enabled  = local.apps_enabled || local.webapps_enabled
+  s3_checkout_a2a = var.enable_s3_checkout_a2a && local.scenario_value == "s3" && local.aks_enabled && var.deploy_sre_agent
 }
 
 resource "azurerm_resource_group" "agent" {

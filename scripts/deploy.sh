@@ -39,7 +39,7 @@ data_plane_catalog() {
   state="$(terraform -chdir="$data_plane" state list)"
   while IFS= read -r address; do
     case "$address" in
-      ""|sreagent_common_prompt.lab\[*|sreagent_skill.lab\[*|sreagent_knowledge_file.lab\[*|sreagent_repository.lab\[*) ;;
+      ""|sreagent_common_prompt.lab\[*|sreagent_skill.lab\[*|sreagent_knowledge_file.lab\[*|sreagent_repository.lab\[*|sreagent_subagent.checkout_investigator\[*|sreagent_a2a_incoming_connection.checkout_platform\[*|sreagent_a2a_outgoing_connection.platform_checkout\[*) ;;
       *) die "Unexpected resource in catalog state: $address" ;;
     esac
   done <<<"$state"

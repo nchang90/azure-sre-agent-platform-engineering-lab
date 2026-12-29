@@ -3,6 +3,23 @@ output "agent_id" {
   value       = azapi_resource.sre_agent[0].id
 }
 
+output "s3_checkout_a2a_enabled" {
+  description = "Whether the S3 checkout A2A recipe is enabled."
+  value       = local.s3_checkout_a2a
+}
+
+output "s3_checkout_a2a" {
+  description = "Data-plane inputs for the S3 checkout A2A recipe."
+  value = local.s3_checkout_a2a ? {
+    checkout_agent_id       = azapi_resource.checkout_agent[0].id
+    checkout_agent_endpoint = try(azapi_resource.checkout_agent[0].output.properties.agentEndpoint, "")
+    platform_identity_id    = local.effective_identity_id
+    platform_principal_id   = local.effective_principal_id
+    platform_client_id      = local.effective_identity_client
+    tenant_id               = data.azurerm_client_config.current.tenant_id
+  } : null
+}
+
 output "agent_portal_url" {
   description = "Direct link to the agent in the SRE Agent portal."
   value       = "https://sre.azure.com/#/agent/${data.azurerm_subscription.current.subscription_id}/${azurerm_resource_group.agent.name}/${var.agent_name}"

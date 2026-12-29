@@ -26,6 +26,10 @@ Run commands in Bash from the repository root. The `demo` configuration uses
 changed. This lab uses the [deployment workflow](../../.github/workflows/deploy.yml),
 not S1's `azd` configuration.
 
+For optional read-only delegation to a separate checkout investigator, see
+the [checkout A2A recipe](../../recipes/zavatech-checkout-azmon-law-a2a/README.md).
+The standard deployment does not enable it.
+
 
 ## 1. Deploy and check the lab
 

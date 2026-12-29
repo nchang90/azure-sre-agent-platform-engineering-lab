@@ -3,6 +3,27 @@ variable "sreagent_data_agent_resource_id" {
   description = "Resource ID of an existing SRE Agent from Terraform or azd."
 }
 
+variable "sreagent_data_s3_checkout_a2a" {
+  description = "Control-plane outputs for the S3 checkout A2A recipe; null excludes it."
+  type = object({
+    checkout_agent_id       = string
+    checkout_agent_endpoint = string
+    platform_identity_id    = string
+    platform_principal_id   = string
+    platform_client_id      = string
+    tenant_id               = string
+    enabled                 = optional(bool, true)
+  })
+  default = null
+
+  validation {
+    condition = var.sreagent_data_s3_checkout_a2a == null ? true : (
+      can(regex("^https://[^/]+\\.azuresre\\.ai/?$", var.sreagent_data_s3_checkout_a2a.checkout_agent_endpoint))
+    )
+    error_message = "The checkout agent must have a valid Azure SRE Agent HTTPS endpoint."
+  }
+}
+
 variable "sreagent_data_catalog" {
   description = "Optional scenario-scoped catalog for provider-managed prompts, skills and knowledge files."
   type = object({

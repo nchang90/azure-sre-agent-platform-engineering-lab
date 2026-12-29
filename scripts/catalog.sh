@@ -64,7 +64,13 @@ subagent_path() {
   case "$1" in
     alert-investigator) echo "recipes/azmon-lawappinsights/agents/alert-investigator.yaml" ;;
     aks-remediator) echo "recipes/azmon-lawappinsights/agents/aks-remediator.yaml" ;;
-    aks-triage-agent) echo "recipes/alert-response-incident-operations/config/subagents/aks-triage-agent.yaml" ;;
+    aks-triage-agent)
+      if [[ "${S3_CHECKOUT_A2A_ENABLED:-false}" == "true" ]]; then
+        echo "recipes/zavatech-checkout-azmon-law-a2a/config/platform-triage.yaml"
+      else
+        echo "recipes/alert-response-incident-operations/config/subagents/aks-triage-agent.yaml"
+      fi
+      ;;
     incident-comms-agent) echo "recipes/alert-response-incident-operations/config/subagents/incident-comms-agent.yaml" ;;
     incident-orchestrator) echo "recipes/azmon-lawappinsights/agents/orchestrator-agent.yaml" ;;
     incident-summary-agent) echo "recipes/alert-response-incident-operations/config/subagents/incident-summary-agent.yaml" ;;

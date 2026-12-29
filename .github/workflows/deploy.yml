@@ -19,6 +19,10 @@ on:
           - webapp
           - aks
         default: containerapps
+      a2a:
+        description: "Enable the S3 checkout investigator (S3 with AKS only)"
+        type: boolean
+        default: false
       plan:
         description: "Run Terraform plan"
         type: boolean
@@ -53,6 +57,7 @@ jobs:
       ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_service_now_password: ${{ secrets.SERVICENOW_PASSWORD }}
+      TF_VAR_enable_s3_checkout_a2a: ${{ inputs.a2a || false }}
 
     steps:
       - name: Checkout repository

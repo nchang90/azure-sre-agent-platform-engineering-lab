@@ -20,6 +20,7 @@ class CatalogSafetyTests(unittest.TestCase):
         self.env["PATH"] = f"{self.directory}:{self.env['PATH']}"
         self.env["GITHUB_OUTPUT"] = str(self.directory / "outputs")
         self.env["FAKE_CALLS"] = str(self.directory / "calls")
+        self.env["FAKE_URLS"] = str(self.directory / "urls")
         self.inputs = self.directory / "inputs.json"
         self.inputs.write_text(json.dumps({"sreagent_data_agent_resource_id": "/agent"}))
         self.stub("az", """
@@ -31,7 +32,12 @@ case "$1 $2 $3" in
       shift
     done
     exit 1 ;;
-  "resource show "*) echo "https://agent.azuresre.ai" ;;
+  "resource show "*)
+    if [[ "$*" == *"/checkout"* ]]; then
+      echo "${FAKE_CHECKOUT_ENDPOINT:-https://checkout.azuresre.ai}"
+    else
+      echo "https://agent.azuresre.ai"
+    fi ;;
   "account get-access-token"*) echo "fake-token" ;;
   *) exit 1 ;;
 esac
@@ -49,6 +55,9 @@ case "$2 $3" in
 esac
 """)
         self.stub("curl", """
+for arg in "$@"; do
+  case "$arg" in https://*) echo "$arg" >>"$FAKE_URLS" ;; esac
+done
 while [[ $# -gt 0 ]]; do
   if [[ "$1" == "-o" ]]; then printf '{}' >"$2"; break; fi
   shift
@@ -111,6 +120,43 @@ fi
         self.assertIn("has_catalog=true", (self.directory / "outputs").read_text())
         self.assertEqual(run("apply", FAKE_STATE=managed).returncode, 0)
         self.assertIn("apply -input=false catalog-destroy.tfplan", (self.directory / "calls").read_text())
+
+    def test_a2a_creations_check_both_agents_and_saved_target(self):
+        self.inputs.write_text(json.dumps({
+            "sreagent_data_agent_resource_id": "/agent",
+            "sreagent_data_s3_checkout_a2a": {"checkout_agent_id": "/checkout"},
+        }))
+        changes = [
+            ("sreagent_subagent", 'sreagent_subagent.checkout_investigator[0]',
+             {"name": "checkout-investigator"}),
+            ("sreagent_a2a_incoming_connection", 'sreagent_a2a_incoming_connection.checkout_platform[0]',
+             {"tenant_id": "TENANT", "object_id": "CALLER"}),
+            ("sreagent_a2a_outgoing_connection", 'sreagent_a2a_outgoing_connection.platform_checkout[0]',
+             {"name": "checkout-investigator"}),
+        ]
+        plan = {
+            "variables": {
+                "sreagent_data_agent_resource_id": {"value": "/agent"},
+                "sreagent_data_s3_checkout_a2a": {"value": {"checkout_agent_id": "/checkout"}},
+            },
+            "resource_changes": [
+                {"type": kind, "address": address, "change": {"actions": ["create"], "after": after}}
+                for kind, address, after in changes
+            ],
+        }
+        args = ("check-catalog-creates.sh", "unused", "catalog.tfplan", str(self.inputs))
+        result = self.run_script(*args, FAKE_PLAN=json.dumps(plan))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        urls = (self.directory / "urls").read_text().splitlines()
+        self.assertIn("https://checkout.azuresre.ai/api/v2/extendedAgent/agents/checkout-investigator", urls)
+        self.assertIn("https://checkout.azuresre.ai/api/v2/extendedAgent/a2aIncomingConnections/tenant_caller", urls)
+        self.assertIn("https://agent.azuresre.ai/api/v2/extendedAgent/a2aOutgoingConnections/checkout-investigator", urls)
+        self.assertNotEqual(
+            self.run_script(*args, FAKE_PLAN=json.dumps(plan), FAKE_CHECKOUT_ENDPOINT="https://invalid.example").returncode,
+            0,
+        )
+        plan["variables"]["sreagent_data_s3_checkout_a2a"]["value"]["checkout_agent_id"] = "/other"
+        self.assertNotEqual(self.run_script(*args, FAKE_PLAN=json.dumps(plan)).returncode, 0)
 
 
 class WorkflowSafetyTests(unittest.TestCase):

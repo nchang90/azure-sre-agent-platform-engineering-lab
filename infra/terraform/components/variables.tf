@@ -87,6 +87,12 @@ variable "scenario" {
   type        = string
 }
 
+variable "enable_s3_checkout_a2a" {
+  description = "Enable the separate read-only checkout investigator for S3 on AKS."
+  type        = bool
+  default     = false
+}
+
 variable "runtime" {
   description = "Application runtime. Leave empty to use Container Apps (or no application for S5)."
   type        = string

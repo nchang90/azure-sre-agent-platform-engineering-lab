@@ -31,6 +31,7 @@ TOKEN=""
 ENABLE_SERVICE_NOW_CONNECTOR="false"
 AZD_S1=false
 DATA_PLANE_INPUTS=false
+S3_CHECKOUT_A2A_ENABLED=false
 S1_RESOURCE_GROUP=""
 SERVICE_NOW_INSTANCE=""
 SERVICE_NOW_USERNAME=""
@@ -145,7 +146,7 @@ resolve_runtime_stack() {
 }
 
 configure_environment() {
-  local backend_file="backend/${ENVIRONMENT}.backend.tfvars"
+  local backend_file="backend/${ENVIRONMENT}.backend.tfvars" outputs
   TFVARS_FILE="infra/terraform/environments/${ENVIRONMENT}.tfvars"
 
   [[ -f "infra/terraform/${backend_file}" ]] || die "Missing Terraform backend config: infra/terraform/${backend_file}"
@@ -155,6 +156,10 @@ configure_environment() {
   SCENARIO="$(tfvar scenario | tr '[:upper:]' '[:lower:]')"
   [[ -n "$SCENARIO" ]] || die "scenario is required in $TFVARS_FILE (expected $ALL_SCENARIOS)."
   terraform -chdir=infra/terraform/components init -reconfigure -backend-config="../$backend_file" >/dev/null
+  outputs="$(terraform -chdir=infra/terraform/components output -json)" \
+    || die "Could not read Terraform outputs for S3 A2A configuration."
+  S3_CHECKOUT_A2A_ENABLED="$(jq -er 'if has("s3_checkout_a2a_enabled") then .s3_checkout_a2a_enabled.value | if type == "boolean" then tostring else error("invalid S3 A2A setting") end else "false" end' <<<"$outputs")" \
+    || die "Invalid S3 A2A setting in Terraform outputs."
   RUNTIME_STACK="$(resolve_runtime_stack "$SCENARIO")"
   case "$RUNTIME_STACK" in
     containerapps|aks|webapp|none) ;;
@@ -524,7 +529,7 @@ create_response_plans() {
 }
 
 data_plane_inputs() {
-  local agent_id repo include_servicenow=false
+  local agent_id repo a2a=null include_servicenow=false
   agent_id="$(terraform -chdir=infra/terraform/components output -raw agent_id)" \
     || die "Could not read the agent ID from Terraform."
   [[ -n "$agent_id" ]] || die "The agent ID is empty."
@@ -535,10 +540,15 @@ data_plane_inputs() {
   if [[ "$RUNTIME_STACK" == "aks" ]] && servicenow_configured; then
     include_servicenow=true
   fi
+  if [[ "$S3_CHECKOUT_A2A_ENABLED" == "true" ]]; then
+    a2a="$(terraform -chdir=infra/terraform/components output -json s3_checkout_a2a)" \
+      || die "Could not read the S3 checkout A2A outputs."
+  fi
   jq -n --arg agent_id "$agent_id" --arg repo "$repo" \
-    --arg scenario "$SCENARIO" --arg runtime "$RUNTIME_STACK" --argjson servicenow "$include_servicenow" '
+    --arg scenario "$SCENARIO" --arg runtime "$RUNTIME_STACK" --argjson servicenow "$include_servicenow" --argjson a2a "$a2a" '
       {
         sreagent_data_agent_resource_id: $agent_id,
+        sreagent_data_s3_checkout_a2a: $a2a,
         sreagent_data_catalog: {
           scenario: $scenario,
           runtime_stack: $runtime,

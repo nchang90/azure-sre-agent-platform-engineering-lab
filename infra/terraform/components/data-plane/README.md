@@ -83,6 +83,17 @@ for scheduled runs. Unexpected catalog resources and nonempty legacy state
 block both stages. Other independently managed states must be reconciled
 separately before destroying their agent.
 
+## Optional S3 checkout investigator
+
+The [checkout A2A recipe](../../../../recipes/zavatech-checkout-azmon-law-a2a/README.md)
+adds a separate investigator and incoming and outgoing A2A connections. These
+preview resources have not been validated against a live Azure deployment.
+Stop other writers and reconcile existing objects before applying.
+
+The automated destroy guard deliberately rejects A2A resources. Follow the
+recipe's disable procedure while both agents still exist, then use the normal
+catalog destroy workflow.
+
 ## S1 and provider limitations
 
 The [S1 lab](../../../../scenarios/s1-detect-triage/README.md) uses azd and
