@@ -1,3 +1,5 @@
+<!-- Repo-level Copilot guidance for the Azure SRE Agent lab -->
+
 # Azure SRE Agent Lab
 
 This repository contains the sample app, Azure infrastructure, runbooks, and agent skills for incident response and issue triage.

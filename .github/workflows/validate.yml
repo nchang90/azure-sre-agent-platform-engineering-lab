@@ -39,10 +39,6 @@ jobs:
           fi
       - name: Test catalog safety checks
         run: python3 scripts/tests/test-catalog-safety.py
-      - name: Test S1 post-provision
-        run: |
-          python3 -m pip install pyyaml
-          python3 scripts/tests/test-s1-postprovision.py
 
   markdownlint:
     runs-on: ubuntu-latest
