@@ -9,8 +9,7 @@ die()  { echo "[ERROR] $*" >&2; exit 1; }
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
-TMP_DIR="$SCRIPT_DIR/.tmp"
-mkdir -p "$TMP_DIR"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sre-extras.XXXXXXXX")"
 RESP="$TMP_DIR/resp.json"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
@@ -18,7 +17,7 @@ PYTHON="${PYTHON:-python3}"
 
 # Step numbers are derived so inserting a step does not mean renumbering the rest.
 STEP=0
-STEP_TOTAL=8
+STEP_TOTAL=4
 step() { STEP=$((STEP + 1)); log "Step $STEP/$STEP_TOTAL: $*"; }
 
 ENVIRONMENT=""
@@ -30,6 +29,9 @@ SCOPED_PROMPTS_JSON="[]"
 SCOPED_SUBAGENTS_JSON="[]"
 TOKEN=""
 ENABLE_SERVICE_NOW_CONNECTOR="false"
+AZD_S1=false
+DATA_PLANE_INPUTS=false
+S1_RESOURCE_GROUP=""
 SERVICE_NOW_INSTANCE=""
 SERVICE_NOW_USERNAME=""
 SERVICE_NOW_PASSWORD=""
@@ -39,18 +41,20 @@ source "$SCRIPT_DIR/catalog.sh"
 
 usage() {
   cat <<'EOF'
-Usage: bash scripts/apply-extras.sh [ENVIRONMENT]
+Usage: bash scripts/apply-extras.sh ENVIRONMENT
+       bash scripts/apply-extras.sh --azd
+       bash scripts/apply-extras.sh --data-plane-inputs ENVIRONMENT
+
+--azd checks the currently selected S1 azd environment without writing.
+Terraform manages the S1 guard, skill, investigator and scheduled task.
 
 ENVIRONMENT selects matching Terraform files:
   infra/terraform/backend/ENVIRONMENT.backend.tfvars
   infra/terraform/environments/ENVIRONMENT.tfvars
 
-The selected tfvars file scopes the catalog:
-  all environments   -> all skills and scenario-scoped knowledge-base docs
-  runtime/scenario   -> scoped incident response plans
-  scenario = s1..s6        -> primary scenario selector
-  application runtime -> deployed Terraform runtime_stack (containerapps, webapp, aks)
-  default runtimes    -> containerapps, except s5=none (monitoring-only)
+Terraform manages prompts, skills, knowledge files and the repository.
+Apply the data-plane catalog before registering the remaining script-managed
+hooks, tools, subagents and response plans.
 
 Examples:
   bash scripts/apply-extras.sh sbox
@@ -59,26 +63,48 @@ EOF
 }
 
 parse_args() {
-  [[ $# -le 1 ]] || die "Usage: bash scripts/apply-extras.sh [ENVIRONMENT]"
+  if [[ "${1:-}" == "--data-plane-inputs" ]]; then
+    [[ $# -eq 2 && -n "$2" ]] || die "Usage: bash scripts/apply-extras.sh --data-plane-inputs ENVIRONMENT"
+    DATA_PLANE_INPUTS=true
+    ENVIRONMENT="$2"
+    return
+  fi
+  [[ $# -eq 1 ]] || die "Specify an environment, --azd, or --help."
   case "${1:-}" in
-    "") ;;
+    "") die "Specify an environment, --azd, or --help." ;;
     -h|--help) usage; exit 0 ;;
+    --azd) AZD_S1=true ;;
     -*) die "Unknown option: $1" ;;
     *) ENVIRONMENT="$1" ;;
   esac
 }
 
+load_context_from_azd() {
+  local agent subscription current_subscription agent_json
+  command -v azd >/dev/null || die "azd not found"
+  AGENT_ID="$(azd env get-value SRE_AGENT_ID)" || die "SRE_AGENT_ID missing from the selected azd environment"
+  S1_RESOURCE_GROUP="$(azd env get-value AZURE_RESOURCE_GROUP)" || die "AZURE_RESOURCE_GROUP missing from the selected azd environment"
+  subscription="$(azd env get-value AZURE_SUBSCRIPTION_ID)" || die "AZURE_SUBSCRIPTION_ID missing from the selected azd environment"
+  [[ -n "$AGENT_ID" && -n "$S1_RESOURCE_GROUP" && -n "$subscription" ]] || die "The azd environment is missing S1 outputs; run azd provision first."
+  current_subscription="$(az account show --query id -o tsv)" || die "Could not read the selected Azure CLI subscription"
+  [[ "$(printf '%s' "$subscription" | tr '[:upper:]' '[:lower:]')" == "$(printf '%s' "$current_subscription" | tr '[:upper:]' '[:lower:]')" ]] || die "Azure CLI and azd subscriptions differ; select the azd subscription first."
+  agent_json="$(az resource show --ids "$AGENT_ID" -o json)" || die "Could not read the azd SRE Agent"
+  agent="$(jq -r '.id // empty' <<<"$agent_json")"
+  [[ "$(printf '%s' "$agent" | tr '[:upper:]' '[:lower:]')" == "$(printf '%s' "$AGENT_ID" | tr '[:upper:]' '[:lower:]')" ]] || die "Resolved agent ID does not match the azd output."
+  jq -e --arg rg "$S1_RESOURCE_GROUP" --arg sub "$subscription" '
+    (.resourceGroup | ascii_downcase) == ($rg | ascii_downcase) and
+    (.id | ascii_downcase | startswith(("/subscriptions/" + $sub + "/resourcegroups/" + $rg + "/providers/microsoft.app/agents/") | ascii_downcase)) and
+    (.properties.actionConfiguration.accessLevel | ascii_downcase) == "low" and
+    (.properties.actionConfiguration.mode | ascii_downcase) == "review"
+  ' <<<"$agent_json" >/dev/null || die "S1 requires the azd resource group and an agent with Low access and Review mode."
+  AGENT_ENDPOINT="$(jq -r '.properties.agentEndpoint // empty' <<<"$agent_json")"
+  AGENT_ENDPOINT="${AGENT_ENDPOINT%/}"
+  [[ "$AGENT_ENDPOINT" == https://*.azuresre.ai ]] || die "Invalid or missing SRE Agent endpoint."
+}
+
 require_tools() {
-  local flag value
   command -v jq >/dev/null || die "jq not found"
   command -v "$PYTHON" >/dev/null || die "Python not found: $PYTHON"
-  for flag in SREAGENT_TERRAFORM_COMMON_PROMPTS SREAGENT_TERRAFORM_SKILLS SREAGENT_TERRAFORM_SUBAGENTS SREAGENT_TERRAFORM_KNOWLEDGE SREAGENT_TERRAFORM_REPOSITORY; do
-    value="${!flag:-false}"
-    case "$value" in
-      true|false) ;;
-      *) die "$flag must be true or false." ;;
-    esac
-  done
 }
 
 tfvar() {
@@ -119,8 +145,6 @@ resolve_runtime_stack() {
 }
 
 configure_environment() {
-  [[ -n "$ENVIRONMENT" ]] || return 0
-
   local backend_file="backend/${ENVIRONMENT}.backend.tfvars"
   TFVARS_FILE="infra/terraform/environments/${ENVIRONMENT}.tfvars"
 
@@ -129,7 +153,7 @@ configure_environment() {
 
   log "Selecting Terraform environment: $ENVIRONMENT"
   SCENARIO="$(tfvar scenario | tr '[:upper:]' '[:lower:]')"
-  [[ -n "$SCENARIO" ]] || die "scenario is required in $TFVARS_FILE (expected s1, s2, s3, s4, or s5)."
+  [[ -n "$SCENARIO" ]] || die "scenario is required in $TFVARS_FILE (expected $ALL_SCENARIOS)."
   terraform -chdir=infra/terraform/components init -reconfigure -backend-config="../$backend_file" >/dev/null
   RUNTIME_STACK="$(resolve_runtime_stack "$SCENARIO")"
   case "$RUNTIME_STACK" in
@@ -402,23 +426,6 @@ verify_incident_platform() {
     || die "Terraform-created agent did not expose expected incident platform '$platform_type'."
 }
 
-upload_knowledge_base() {
-  step "Uploading knowledge base..."
-  local upload names name f code
-  upload=(-F triggerIndexing=true)
-  names=""
-
-  for name in "${KB_NAMES[@]}"; do
-    f="$(knowledge_base_path "$name")"
-    upload+=(-F "files=@${f};type=text/plain")
-    names+=" $name"
-  done
-
-  code="$(api POST /api/v1/AgentMemory/upload "${upload[@]}")"
-  report_result "$code" "Uploaded:$names" "Knowledge base upload"
-  echo
-}
-
 # Every envelope-shaped collection uploads the same way: resolve the catalog path,
 # convert to an API envelope, PUT it, report. Kinds differ only in the five values
 # passed in. Uses the same nameref style as cleanup_out_of_scope.
@@ -441,18 +448,12 @@ upload_collection() {
   echo
 }
 
-upload_common_prompts() {
-  step "Uploading common prompts..."
-  upload_collection "Common prompt" common-prompt common_prompt_path \
-    /api/v2/extendedAgent/commonprompts COMMON_PROMPT_NAMES
-}
-
 upload_hooks() {
   step "Uploading hooks..."
   upload_collection "Hook" hook hook_path /api/v2/extendedAgent/hooks HOOK_NAMES
 }
 
-# Resolve the repository to connect: GITHUB_REPOSITORY is set automatically in
+# Resolve the repository URL passed to Terraform.
 resolve_github_repository() {
   if [[ -n "${GITHUB_REPOSITORY:-}" ]]; then
     echo "$GITHUB_REPOSITORY"
@@ -467,74 +468,31 @@ resolve_github_repository() {
   echo "$origin"
 }
 
-register_repo() {
-  step "Connecting GitHub repository..."
-  local src repo staged name code
-  src="$(repo_path github-repo)"
-
-  repo="$(resolve_github_repository || true)"
-  if [[ -z "$repo" ]]; then
-    warn "  Could not resolve a repository (set GITHUB_REPOSITORY or add an origin remote); skipping."
-    echo
-    return
-  fi
-
-  staged="$TMP_DIR/github-repo.yaml"
-  sed "s|{{githubRepo}}|${repo}|g" "$src" >"$staged"
-
-  name="$("$PYTHON" "$SCRIPT_DIR/build-api.py" repo "$staged" "$TMP_DIR/repo.json")" \
-    || { warn "  Repo conversion failed"; echo; return; }
-
-  # Note: this is /api/v2/repos, NOT under /api/v2/extendedAgent.
-  code="$(put_json_file "/api/v2/repos/${name}" "$TMP_DIR/repo.json")"
-  report_result "$code" "Repo: $name -> $repo" "Repo $name"
-  is_success_http "$code" \
-    && log "  If the agent cannot read the repo, authorize GitHub once in the portal Repos blade."
-  echo
-}
-
 # The ServiceNow write-back tools carry literal credentials (the PythonTool
-# sandbox cannot read env vars). Without them, drop both the tools and the skill
-# that drives them rather than registering a skill whose tools do not exist.
+# sandbox cannot read env vars). Terraform includes their skill only when these
+# credentials are available while generating its catalog inputs.
 servicenow_configured() {
   [[ -n "${SERVICENOW_URL:-}" && -n "${SERVICENOW_USER:-}" && -n "${SERVICENOW_PASS:-}" ]]
-}
-
-drop_servicenow_from_scope() {
-  local kept=() name
-  for name in "${SKILL_NAMES[@]}"; do
-    [[ "$name" == "servicenow-incident-update" ]] || kept+=("$name")
-  done
-  SKILL_NAMES=("${kept[@]}")
-  TOOL_NAMES=()
 }
 
 upload_tools() {
   step "Uploading custom tools..."
 
-  # Scenarios other than S3 default to the full skill list, which would otherwise
-  # ship servicenow-incident-update with none of the tools it drives.
   if [[ ${#TOOL_NAMES[@]} -eq 0 ]]; then
     log "  No custom tools in scope."
-    drop_servicenow_from_scope
     echo
     return
   fi
 
   if ! servicenow_configured; then
-    warn "  SERVICENOW_URL/USER/PASS not set — skipping ServiceNow tools and the servicenow-incident-update skill."
+    warn "  SERVICENOW_URL/USER/PASS not set — skipping ServiceNow tools."
     warn "  See .servicenow.env.sample."
-    drop_servicenow_from_scope
+    TOOL_NAMES=()
     echo
     return
   fi
 
   upload_collection "Tool" tool tool_path /api/v2/extendedAgent/tools TOOL_NAMES
-}
-
-upload_skills() {
-  step "Uploading skills..."
-  upload_collection "Skill" skill skill_path /api/v2/extendedAgent/skills SKILL_NAMES
 }
 
 register_subagents() {
@@ -565,50 +523,64 @@ create_response_plans() {
   echo
 }
 
+data_plane_inputs() {
+  local agent_id repo include_servicenow=false
+  agent_id="$(terraform -chdir=infra/terraform/components output -raw agent_id)" \
+    || die "Could not read the agent ID from Terraform."
+  [[ -n "$agent_id" ]] || die "The agent ID is empty."
+  repo="$(resolve_github_repository)" || die "Could not resolve the GitHub repository."
+  [[ "$repo" == https://github.com/* ]] || repo="https://github.com/$repo"
+
+  scenario_runtime "$SCENARIO" >/dev/null || die "Unsupported scenario: $SCENARIO"
+  if [[ "$RUNTIME_STACK" == "aks" ]] && servicenow_configured; then
+    include_servicenow=true
+  fi
+  jq -n --arg agent_id "$agent_id" --arg repo "$repo" \
+    --arg scenario "$SCENARIO" --arg runtime "$RUNTIME_STACK" --argjson servicenow "$include_servicenow" '
+      {
+        sreagent_data_agent_resource_id: $agent_id,
+        sreagent_data_catalog: {
+          scenario: $scenario,
+          runtime_stack: $runtime,
+          include_servicenow_skill: $servicenow
+        },
+        sreagent_data_common_prompts: [],
+        sreagent_data_skills: [],
+        sreagent_data_knowledge_files: [],
+        sreagent_data_repository_url: $repo,
+        sreagent_data_subagents: [],
+        sreagent_data_s1_health_check: null
+      }'
+}
+
 main() {
   parse_args "$@"
   require_tools
+  if [[ "$AZD_S1" == "true" ]]; then
+    load_context_from_azd
+    ok "S1 preflight passed for $AGENT_ENDPOINT. Manage S1 resources with Terraform."
+    return
+  fi
+  if [[ "$DATA_PLANE_INPUTS" == "true" ]]; then
+    configure_environment >&2
+    data_plane_inputs
+    return
+  fi
+  [[ "${SREAGENT_TERRAFORM_SUBAGENTS:-false}" == "false" ]] \
+    || die "Terraform-managed subagents are no longer supported by this script. Reconcile their ownership before removing SREAGENT_TERRAFORM_SUBAGENTS."
   configure_environment
   configure_catalog_scope
   load_context_from_terraform
 
   ok "Agent: $AGENT_ENDPOINT"
+  log "Prompts, skills, knowledge files and repository are managed by Terraform."
   auth
-  if [[ "${SREAGENT_TERRAFORM_KNOWLEDGE:-false}" == "true" ]]; then
-    log "Knowledge files are managed separately by Terraform; skipping upload."
-  else
-    upload_knowledge_base
-  fi
-  case "${SREAGENT_TERRAFORM_COMMON_PROMPTS:-false}" in
-    true)
-      log "Common prompts are managed separately by Terraform; skipping upload and cleanup."
-      ;;
-    false)
-      upload_common_prompts
-      cleanup_out_of_scope "Common prompt" "/api/v2/extendedAgent/commonprompts" ALL_COMMON_PROMPT_NAMES COMMON_PROMPT_NAMES
-      ;;
-  esac
   upload_hooks
   cleanup_out_of_scope "Hook" "/api/v2/extendedAgent/hooks" ALL_HOOK_NAMES HOOK_NAMES
-  if [[ "${SREAGENT_TERRAFORM_REPOSITORY:-false}" == "true" ]]; then
-    log "Repository is managed separately by Terraform; skipping registration."
-  else
-    register_repo
-  fi
   upload_tools
   cleanup_out_of_scope "Tool" "/api/v2/extendedAgent/tools" ALL_TOOL_NAMES TOOL_NAMES
-  if [[ "${SREAGENT_TERRAFORM_SKILLS:-false}" == "true" ]]; then
-    log "Skills are managed separately by Terraform; skipping upload and cleanup."
-  else
-    upload_skills
-    cleanup_out_of_scope "Skill" "/api/v2/extendedAgent/skills" ALL_SKILL_NAMES SKILL_NAMES
-  fi
-  if [[ "${SREAGENT_TERRAFORM_SUBAGENTS:-false}" == "true" ]]; then
-    log "Subagents are managed separately by Terraform; skipping registration and cleanup."
-  else
-    register_subagents
-    cleanup_out_of_scope "Subagent" "/api/v2/extendedAgent/agents" ALL_SUBAGENT_NAMES SUBAGENT_NAMES
-  fi
+  register_subagents
+  cleanup_out_of_scope "Subagent" "/api/v2/extendedAgent/agents" ALL_SUBAGENT_NAMES SUBAGENT_NAMES
   verify_incident_platform
   create_response_plans
   cleanup_unselected_response_plans

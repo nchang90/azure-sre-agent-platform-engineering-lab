@@ -8,11 +8,55 @@ die() { echo "[ERROR] $*" >&2; exit 1; }
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
-ENVIRONMENT="${1:?Usage: bash scripts/deploy.sh ENVIRONMENT [PLAN_FILE]}"
+MODE=full
+case "${1:-}" in
+  --data-plane-plan) MODE=catalog-plan; shift ;;
+  --infrastructure-only) MODE=infrastructure; shift ;;
+  --finish) MODE=finish; shift ;;
+esac
+ENVIRONMENT="${1:?Usage: bash scripts/deploy.sh [--data-plane-plan|--infrastructure-only|--finish] ENVIRONMENT [PLAN_FILE]}"
 PLAN_FILE="${2:-tfplan}"
 TF_OUT=""
 
 read_tf() { jq -r ".${1}.value // empty" <<<"$TF_OUT"; }
+
+data_plane_catalog() {
+  local mode="$1" state address result
+  local data_plane="infra/terraform/components/data-plane"
+  case "$ENVIRONMENT" in
+    demo|dev|sbox) ;;
+    *) die "Unsupported data-plane environment: $ENVIRONMENT" ;;
+  esac
+
+  CATALOG_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sre-catalog.XXXXXXXX")"
+  CATALOG_INPUTS="$CATALOG_TMP_DIR/inputs.tfvars.json"
+  trap 'rm -rf "$CATALOG_TMP_DIR"' EXIT
+  # Resolve the current deployed runtime, not an inherited override.
+  env -u RUNTIME_STACK_OVERRIDE bash "$SCRIPT_DIR/apply-extras.sh" \
+    --data-plane-inputs "$ENVIRONMENT" >"$CATALOG_INPUTS"
+  terraform -chdir="$data_plane" init -reconfigure -input=false -lockfile=readonly \
+    -backend-config="../../backend/${ENVIRONMENT}.backend.tfvars" \
+    -backend-config="key=${ENVIRONMENT}_sreagent_catalog.tfstate"
+
+  state="$(terraform -chdir="$data_plane" state list)"
+  while IFS= read -r address; do
+    case "$address" in
+      ""|sreagent_common_prompt.lab\[*|sreagent_skill.lab\[*|sreagent_knowledge_file.lab\[*|sreagent_repository.lab\[* ;;
+      *) die "Unexpected resource in catalog state: $address" ;;
+    esac
+  done <<<"$state"
+
+  if [[ "$mode" == "plan" ]]; then
+    terraform -chdir="$data_plane" plan -input=false -var-file="$CATALOG_INPUTS" -out=catalog.tfplan
+  else
+    set +e
+    terraform -chdir="$data_plane" plan -input=false -detailed-exitcode -var-file="$CATALOG_INPUTS"
+    result=$?
+    set -e
+    [[ "$result" -ne 2 ]] || die "Catalog state is not current. Review and apply a separate data-plane plan before deploying."
+    [[ "$result" -eq 0 ]] || return "$result"
+  fi
+}
 
 terraform_apply() {
   local output exit_code
@@ -106,9 +150,21 @@ build_and_update_images() {
   esac
 }
 
-log "Applying Terraform plan for $ENVIRONMENT..."
-terraform_apply
+if [[ "$MODE" == "catalog-plan" ]]; then
+  data_plane_catalog plan
+  exit
+fi
+
+if [[ "$MODE" != "finish" ]]; then
+  log "Applying Terraform plan for $ENVIRONMENT..."
+  terraform_apply
+fi
+if [[ "$MODE" == "infrastructure" ]]; then
+  exit
+fi
+
 TF_OUT="$(terraform -chdir=infra/terraform/components output -json)"
+data_plane_catalog check
 RUNTIME_STACK_OVERRIDE="$(read_tf runtime_stack)" bash "$SCRIPT_DIR/apply-extras.sh" "$ENVIRONMENT"
 deploy_aks_workload
 build_and_update_images

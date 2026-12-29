@@ -35,6 +35,10 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: sre-agent-lab-${{ inputs.environment || 'sbox' }}
+  cancel-in-progress: false
+
 jobs:
   plan:
     if: github.event_name == 'schedule' || inputs.plan || inputs.apply
@@ -97,19 +101,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  approval:
+  deploy:
     if: github.event_name == 'schedule' || inputs.apply
     needs: plan
     runs-on: ubuntu-latest
     environment: terraform-apply
-    steps:
-      - name: Confirm approval
-        run: echo "Terraform deployment approved."
-
-  deploy:
-    if: github.event_name == 'schedule' || inputs.apply
-    needs: [plan, approval]
-    runs-on: ubuntu-latest
     env: *terraform_env
     steps:
       - name: Checkout repository
@@ -127,12 +123,6 @@ jobs:
         with:
           terraform_version: 1.15.7
           terraform_wrapper: false
-
-      - name: Install kubectl
-        uses: azure/setup-kubectl@v4
-
-      - name: Install Python dependencies
-        run: pip install pyyaml
 
       - name: Download encrypted plan
         uses: actions/download-artifact@v4
@@ -152,5 +142,65 @@ jobs:
             --decrypt --output infra/terraform/components/tfplan infra/terraform/components/tfplan.gpg \
             3<<<"$TF_PLAN_ENCRYPTION_KEY"
 
-      - name: Deploy
-        run: bash scripts/deploy.sh "${ENVIRONMENT}" tfplan
+      - name: Deploy infrastructure
+        run: bash scripts/deploy.sh --infrastructure-only "$ENVIRONMENT" tfplan
+
+      - name: Plan data-plane catalog
+        run: bash scripts/deploy.sh --data-plane-plan "$ENVIRONMENT"
+      - name: Encrypt data-plane plan
+        env:
+          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
+        run: |
+          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --symmetric --cipher-algo AES256 \
+            --output infra/terraform/components/data-plane/catalog.tfplan.gpg \
+            infra/terraform/components/data-plane/catalog.tfplan 3<<<"$TF_PLAN_ENCRYPTION_KEY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: data-plane-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: infra/terraform/components/data-plane/catalog.tfplan.gpg
+          if-no-files-found: error
+          retention-days: 7
+
+  data_plane_apply:
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: terraform-apply
+    env: *terraform_env
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: hashicorp/setup-terraform@v3.1.0
+        with:
+          terraform_version: 1.15.7
+          terraform_wrapper: false
+      - uses: azure/setup-kubectl@v4
+      - name: Install Python dependencies
+        run: pip install pyyaml
+      - uses: actions/download-artifact@v4
+        with:
+          name: data-plane-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: infra/terraform/components/data-plane
+      - name: Initialize Terraform backends
+        run: |
+          terraform -chdir=infra/terraform/components init -input=false -lockfile=readonly \
+            -backend-config="../backend/${ENVIRONMENT}.backend.tfvars"
+          terraform -chdir=infra/terraform/components/data-plane init -input=false -lockfile=readonly \
+            -backend-config="../../backend/${ENVIRONMENT}.backend.tfvars" \
+            -backend-config="key=${ENVIRONMENT}_sreagent_catalog.tfstate"
+      - name: Apply approved data-plane plan
+        env:
+          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
+        run: |
+          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --decrypt --output infra/terraform/components/data-plane/catalog.tfplan \
+            infra/terraform/components/data-plane/catalog.tfplan.gpg 3<<<"$TF_PLAN_ENCRYPTION_KEY"
+          terraform -chdir=infra/terraform/components/data-plane apply -input=false catalog.tfplan
+      - name: Complete deployment
+        run: bash scripts/deploy.sh --finish "$ENVIRONMENT"

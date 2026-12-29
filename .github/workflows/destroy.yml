@@ -25,7 +25,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: sre-agent-destroy-${{ github.ref }}
+  group: sre-agent-lab-${{ inputs.environment || 'sbox' }}
   cancel-in-progress: false
 
 jobs:
@@ -64,6 +64,18 @@ jobs:
         with:
           terraform_version: 1.15.7
           terraform_wrapper: false
+
+      - &protect_data_plane_state
+        name: Protect data-plane state
+        run: |
+          terraform -chdir=infra/terraform/components/data-plane init -input=false -lockfile=readonly \
+            -backend-config="../../backend/${ENVIRONMENT}.backend.tfvars" \
+            -backend-config="key=${ENVIRONMENT}_sreagent_catalog.tfstate"
+          resources="$(terraform -chdir=infra/terraform/components/data-plane state list)"
+          if [ -n "$resources" ]; then
+            echo "Reconcile the data-plane catalog state before destroying this agent." >&2
+            exit 1
+          fi
 
       - name: Terraform init
         run: terraform -chdir=infra/terraform/components init -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
@@ -121,6 +133,8 @@ jobs:
 
       - name: Terraform init
         run: terraform -chdir=infra/terraform/components init -lockfile=readonly -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
+
+      - *protect_data_plane_state
 
       - name: Decrypt Terraform plan
         env:

@@ -12,31 +12,6 @@ ALL_SUBAGENT_NAMES=(
   triage-agent
 )
 
-ALL_KB_NAMES=(
-  aks-network-connectivity.md
-  aks-pod-failures.md
-  aks-resource-exhaustion.md
-  github-issue-triage.md
-  http-500-errors.md
-  incident-report.md
-  on-call-handoff.md
-  orders-architecture.md
-)
-
-ALL_SKILL_NAMES=(
-  aks-change-triage-rollback
-  azure-cost
-  azure-kubernetes
-  containerapps-500-diagnostics
-  containerapps-latency-diagnostics
-  evidence-before-after
-  incident-orchestrator-coordination
-  incident-root-cause-analysis
-  investigate-azure-alerts
-  servicenow-incident-update
-  triage-app-errors
-)
-
 # The single source of truth for which scenarios exist and their default runtime.
 # apply-extras.sh falls back to this mapping, so adding a scenario
 # is one line rather than edits across three files. Deliberately a case rather
@@ -67,18 +42,6 @@ ALL_HOOK_NAMES=(
   s2-require-approval-for-deployment-changes
 )
 
-ALL_COMMON_PROMPT_NAMES=(
-  investigation-guidelines
-  s2-orders-api-runtime
-  s3-aks-incident
-  s4-alert-response
-  safety-rules
-)
-
-KB_NAMES=("${ALL_KB_NAMES[@]}")
-SKILL_NAMES=("${ALL_SKILL_NAMES[@]}")
-TOOL_NAMES=("${ALL_TOOL_NAMES[@]}")
-
 # Applied in every scenario. Scenario branches add to these rather than restating them.
 DEFAULT_HOOK_NAMES=(
   deny-prod-deletes
@@ -88,31 +51,13 @@ DEFAULT_COMMON_PROMPT_NAMES=(
   investigation-guidelines
   safety-rules
 )
-HOOK_NAMES=("${ALL_HOOK_NAMES[@]}")
-COMMON_PROMPT_NAMES=("${DEFAULT_COMMON_PROMPT_NAMES[@]}")
-SUBAGENT_NAMES=("${ALL_SUBAGENT_NAMES[@]}")
-RESPONSE_PLAN_NAMES=(
-  all-incidents
-)
-
 catalog_path() {
   local label="$1" f="$2"
   [[ -f "$f" ]] || die "Missing $label catalog entry: $f"
   echo "$f"
 }
 
-knowledge_base_path() { catalog_path knowledge-base "knowledge-base/$1"; }
-skill_path()          { catalog_path skill ".github/skills/$1/SKILL.md"; }
 hook_path()           { catalog_path hook "recipes/azmon-lawappinsights/config/hooks/$1.yaml"; }
-common_prompt_path() {
-  local name="$1"
-  if [[ "$name" == "s2-orders-api-runtime" ]]; then
-    catalog_path "common prompt" "recipes/azmon-lawappinsights/config/common-prompts/${name}-${RUNTIME_STACK}.yaml"
-    return
-  fi
-  catalog_path "common prompt" "recipes/azmon-lawappinsights/config/common-prompts/$name.yaml"
-}
-repo_path()           { catalog_path repo "recipes/azmon-lawappinsights/config/repos/$1.yaml"; }
 tool_path()           { catalog_path tool "recipes/alert-response-incident-operations/config/tools/$1/$1.yaml"; }
 
 subagent_path() {
@@ -131,11 +76,6 @@ subagent_path() {
 }
 
 configure_catalog_scope() {
-  if [[ -z "$ENVIRONMENT" ]]; then
-    log "No environment selected; applying full recipe extras catalog."
-    return 0
-  fi
-
   case "$RUNTIME_STACK" in
     containerapps|aks|webapp|none) ;;
     *) die "Unsupported runtime_stack value '$RUNTIME_STACK' in $TFVARS_FILE. Expected containerapps, aks, webapp, or none." ;;
@@ -207,24 +147,6 @@ configure_catalog_scope() {
           aks-critical-errors
         )
       fi
-      KB_NAMES=(
-        aks-network-connectivity.md
-        aks-pod-failures.md
-        aks-resource-exhaustion.md
-        incident-report.md
-        on-call-handoff.md
-        orders-architecture.md
-      )
-      SKILL_NAMES=(
-        aks-change-triage-rollback
-        azure-cost
-        azure-kubernetes
-        evidence-before-after
-        incident-orchestrator-coordination
-        incident-root-cause-analysis
-        investigate-azure-alerts
-        servicenow-incident-update
-      )
       # S3 is the only scenario that reads from and writes back to an incident record.
       TOOL_NAMES=(
         LookupServiceNowIncident
@@ -236,26 +158,10 @@ configure_catalog_scope() {
       )
       ;;
     s2:containerapps|s2:webapp|s3:containerapps|s3:webapp)
-      log "Including application remediation knowledge base for $SCENARIO."
+      log "Including application remediation response plan for $SCENARIO."
       RESPONSE_PLAN_NAMES=(
         s2-orders-api-runtime
       )
-      KB_NAMES=(
-        http-500-errors.md
-        orders-architecture.md
-        incident-report.md
-      )
-      SKILL_NAMES=(
-        incident-orchestrator-coordination
-        investigate-azure-alerts
-        triage-app-errors
-      )
-      if [[ "$RUNTIME_STACK" == "containerapps" ]]; then
-        SKILL_NAMES+=(
-          containerapps-500-diagnostics
-          containerapps-latency-diagnostics
-        )
-      fi
       COMMON_PROMPT_NAMES+=(
         s2-orders-api-runtime
       )
@@ -287,9 +193,6 @@ configure_catalog_scope() {
       SUBAGENT_NAMES+=(
         pim-elevation
       )
-      ;;
-    :*)
-      log "No scenario-specific extras requested."
       ;;
   esac
 

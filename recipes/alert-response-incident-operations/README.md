@@ -35,7 +35,8 @@ then returns a diagnosis and report without executing remediation.
 
 ## Deployment
 
-The chain is registered by scenario scope in `scripts/catalog.sh`:
+After applying the Terraform data-plane catalog, register the remaining chain
+by scenario scope in `scripts/catalog.sh`:
 
 ```bash
 bash scripts/apply-extras.sh demo   # scenario = s3
