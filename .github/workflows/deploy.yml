@@ -188,9 +188,9 @@ jobs:
           path: infra/terraform/components/data-plane
       - name: Initialize Terraform backends
         run: |
-          terraform -chdir=infra/terraform/components init -input=false -lockfile=readonly \
-            -backend-config="../backend/${ENVIRONMENT}.backend.tfvars"
-          terraform -chdir=infra/terraform/components/data-plane init -input=false -lockfile=readonly \
+          cd infra/terraform/components
+          terraform init -input=false -backend-config="../backend/${ENVIRONMENT}.backend.tfvars"
+          terraform -chdir=data-plane init -input=false -lockfile=readonly \
             -backend-config="../../backend/${ENVIRONMENT}.backend.tfvars" \
             -backend-config="key=${ENVIRONMENT}_sreagent_catalog.tfstate"
       - name: Apply approved data-plane plan
