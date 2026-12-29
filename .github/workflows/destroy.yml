@@ -24,10 +24,6 @@ permissions:
   contents: read
   id-token: write
 
-concurrency:
-  group: sre-agent-lab-${{ inputs.environment || 'sbox' }}
-  cancel-in-progress: false
-
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -98,12 +94,13 @@ jobs:
           retention-days: 7
 
   approve_destroy:
+    name: Approve infrastructure and data-plane catalog destruction
     needs: plan
     runs-on: ubuntu-latest
     environment: terraform-apply
     permissions: {}
     steps:
-      - run: echo "Destroy plans approved."
+      - run: echo "Infrastructure and data-plane catalog destruction approved."
 
   destroy:
     needs: [plan, approve_destroy]

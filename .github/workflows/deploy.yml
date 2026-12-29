@@ -35,9 +35,6 @@ permissions:
   contents: read
   id-token: write
 
-concurrency:
-  group: sre-agent-lab-${{ inputs.environment || 'sbox' }}
-  cancel-in-progress: false
 
 jobs:
   plan:
@@ -94,17 +91,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  approve_infrastructure:
+  approve_deployment:
+    name: Approve infrastructure and data-plane catalog
     if: github.event_name == 'schedule' || inputs.apply
     needs: plan
     runs-on: ubuntu-latest
     environment: terraform-apply
     permissions: {}
     steps:
-      - run: echo "Infrastructure plan approved."
+      - run: echo "Infrastructure and data-plane deployment approved."
 
   deploy:
-    needs: [plan, approve_infrastructure]
+    needs: [plan, approve_deployment]
     runs-on: ubuntu-latest
     outputs:
       catalog_artifact_name: data-plane-plan-${{ github.run_id }}-${{ github.run_attempt }}
@@ -147,16 +145,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  approve_catalog:
-    needs: deploy
-    runs-on: ubuntu-latest
-    environment: terraform-apply
-    permissions: {}
-    steps:
-      - run: echo "Data-plane catalog plan approved."
-
   data_plane_apply:
-    needs: [deploy, approve_catalog]
+    needs: deploy
     runs-on: ubuntu-latest
     env: *terraform_env
     steps:
@@ -191,7 +181,7 @@ jobs:
           trap 'rm -f "$inputs"' EXIT
           env -u RUNTIME_STACK_OVERRIDE bash scripts/apply-extras.sh --data-plane-inputs "$ENVIRONMENT" >"$inputs"
           bash scripts/check-catalog-creates.sh infra/terraform/components/data-plane catalog.tfplan "$inputs"
-      - name: Apply approved data-plane plan
+      - name: Apply data-plane catalog plan
         run: terraform -chdir=infra/terraform/components/data-plane apply -input=false catalog.tfplan
       - name: Complete deployment
         run: bash scripts/deploy.sh --finish "$ENVIRONMENT"
