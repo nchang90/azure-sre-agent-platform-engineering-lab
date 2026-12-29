@@ -15,7 +15,7 @@ terraform -chdir="$data_plane" init -reconfigure -input=false -lockfile=readonly
 
 catalog_resources() {
   local state address
-  state="$(terraform -chdir="$data_plane" state list)"
+  state="$(terraform -chdir="$data_plane" state list)" || return $?
   while IFS= read -r address; do
     case "$address" in
       ""|sreagent_common_prompt.lab\[*|sreagent_skill.lab\[*|sreagent_knowledge_file.lab\[*|sreagent_repository.lab\[*|sreagent_repository.lab) ;;
