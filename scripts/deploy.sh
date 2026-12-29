@@ -23,10 +23,7 @@ read_tf() { jq -r ".${1}.value // empty" <<<"$TF_OUT"; }
 data_plane_catalog() {
   local mode="$1" state address result
   local data_plane="infra/terraform/components/data-plane"
-  case "$ENVIRONMENT" in
-    demo|dev|sbox) ;;
-    *) die "Unsupported data-plane environment: $ENVIRONMENT" ;;
-  esac
+  [[ "$ENVIRONMENT" =~ ^[a-zA-Z0-9_-]+$ ]] || die "Invalid data-plane environment: $ENVIRONMENT"
 
   CATALOG_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sre-catalog.XXXXXXXX")"
   CATALOG_INPUTS="$CATALOG_TMP_DIR/inputs.tfvars.json"
