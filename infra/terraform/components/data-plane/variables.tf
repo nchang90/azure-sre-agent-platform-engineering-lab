@@ -3,20 +3,6 @@ variable "sreagent_data_agent_resource_id" {
   description = "Resource ID of an existing SRE Agent from Terraform or azd."
 }
 
-variable "sreagent_data_s1_health_check" {
-  description = "S1 task scope and enabled state; null excludes S1 resources and deletes them if already managed."
-  type = object({
-    resource_group = string
-    enabled        = optional(bool, false)
-  })
-  default = null
-
-  validation {
-    condition     = var.sreagent_data_s1_health_check == null ? true : length(trimspace(var.sreagent_data_s1_health_check.resource_group)) > 0
-    error_message = "The S1 resource group must not be empty."
-  }
-}
-
 variable "sreagent_data_catalog" {
   description = "Optional scenario-scoped catalog for provider-managed prompts, skills and knowledge files."
   type = object({

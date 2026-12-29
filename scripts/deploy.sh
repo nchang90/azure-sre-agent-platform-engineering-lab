@@ -24,6 +24,7 @@ data_plane_catalog() {
   local mode="$1" state address result
   local data_plane="infra/terraform/components/data-plane"
   [[ "$ENVIRONMENT" =~ ^[a-zA-Z0-9_-]+$ ]] || die "Invalid data-plane environment: $ENVIRONMENT"
+  bash "$SCRIPT_DIR/check-legacy-data-plane-state.sh" "$ENVIRONMENT"
 
   CATALOG_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sre-catalog.XXXXXXXX")"
   CATALOG_INPUTS="$CATALOG_TMP_DIR/inputs.tfvars.json"
@@ -45,6 +46,7 @@ data_plane_catalog() {
 
   if [[ "$mode" == "plan" ]]; then
     terraform -chdir="$data_plane" plan -input=false -var-file="$CATALOG_INPUTS" -out=catalog.tfplan
+    bash "$SCRIPT_DIR/check-catalog-creates.sh" "$data_plane" catalog.tfplan "$CATALOG_INPUTS"
   else
     set +e
     terraform -chdir="$data_plane" plan -input=false -detailed-exitcode -var-file="$CATALOG_INPUTS"
@@ -153,6 +155,7 @@ if [[ "$MODE" == "catalog-plan" ]]; then
 fi
 
 if [[ "$MODE" != "finish" ]]; then
+  bash "$SCRIPT_DIR/check-legacy-data-plane-state.sh" "$ENVIRONMENT"
   log "Applying Terraform plan for $ENVIRONMENT..."
   terraform_apply
 fi

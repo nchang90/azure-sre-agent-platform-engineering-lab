@@ -46,7 +46,7 @@ Usage: bash scripts/apply-extras.sh ENVIRONMENT
        bash scripts/apply-extras.sh --data-plane-inputs ENVIRONMENT
 
 --azd checks the currently selected S1 azd environment without writing.
-Terraform manages the S1 guard, skill, investigator and scheduled task.
+The azd post-provision hook manages the S1 guard, skill, investigator and task.
 
 ENVIRONMENT selects matching Terraform files:
   infra/terraform/backend/ENVIRONMENT.backend.tfvars
@@ -548,8 +548,7 @@ data_plane_inputs() {
         sreagent_data_skills: [],
         sreagent_data_knowledge_files: [],
         sreagent_data_repository_url: $repo,
-        sreagent_data_subagents: [],
-        sreagent_data_s1_health_check: null
+        sreagent_data_subagents: []
       }'
 }
 
@@ -558,7 +557,7 @@ main() {
   require_tools
   if [[ "$AZD_S1" == "true" ]]; then
     load_context_from_azd
-    ok "S1 preflight passed for $AGENT_ENDPOINT. Manage S1 resources with Terraform."
+    ok "S1 preflight passed for $AGENT_ENDPOINT. Use the azd post-provision hook for S1."
     return
   fi
   if [[ "$DATA_PLANE_INPUTS" == "true" ]]; then

@@ -12,7 +12,9 @@ profile. `scripts/catalog.sh` remains in use for script-managed resources.
 
 1. Stop deployments, destroy runs and other data-plane writers. Back up
    state and inventory the existing resources. The agent must already exist;
-   authenticate with an identity that has data-plane access.
+   authenticate with an identity that has data-plane access. The workflow
+   refuses to proceed while `${ENVIRONMENT}_sreagent_data.tfstate` owns
+   resources; transfer or otherwise reconcile that legacy state first.
 2. Initialize the **catalog-only** state for the target environment. Do not
    share it with control-plane, S1 or other data-plane states:
 
@@ -51,6 +53,8 @@ profile. `scripts/catalog.sh` remains in use for script-managed resources.
    legacy uploads may have different names. Resolve mismatches before applying
    to avoid duplicates. Imported knowledge files re-upload on first apply.
 4. Configure required reviewers on the GitHub `terraform-apply` environment.
+   The workflow checks planned creations against the live agent and stops if
+   an existing object needs importing. Repeat this when expanding the catalog.
 5. Run **Deploy SRE Agent Lab**. After infrastructure apply, the same workflow
    creates a data-plane plan artifact and waits for separate approval before
    applying it and finishing deployment. Inspect the plan for unexpected
@@ -69,36 +73,20 @@ specify the environment. If subagents were separately managed by Terraform,
 reconcile their ownership before allowing the script to manage them.
 
 Stop older scripts and other writers from changing Terraform-managed resources.
-The destroy workflow blocks environments with resources in the catalog state;
-reconcile those resources and state before destroying their agent.
+The destroy workflow plans the catalog and infrastructure separately. Review
+both artifacts and approve the `terraform-apply` environment; it applies the
+catalog destroy first and checks that its state is empty before destroying
+infrastructure. Configure environment protection to require approval, including
+for scheduled runs. Unexpected catalog resources and nonempty legacy state
+block both stages. Other independently managed states must be reconciled
+separately before destroying their agent.
 
 ## S1 and provider limitations
 
-Follow the [S1 lab](../../../../scenarios/s1-detect-triage/README.md) for its
-separate state and task. Omitting its opt-in input plans to delete S1's managed
-resources; the task's `enabled` input can reverse an out-of-band pause.
-
-For an existing S1 agent, pause its task and stop other writers before
-adoption. After initializing the dedicated S1 state and setting the S1
-variables, import each object below **only if it exists and is not already
-managed in this or another state**:
-
-```sh
-terraform -chdir=infra/terraform/components/data-plane import \
-  'sreagent_hook.s1_guard[0]' s1-deny-azure-cli-writes
-terraform -chdir=infra/terraform/components/data-plane import \
-  'sreagent_skill.lab["investigate-azure-alerts"]' investigate-azure-alerts
-terraform -chdir=infra/terraform/components/data-plane import \
-  'sreagent_subagent.s1_investigator[0]' s1-health-investigator
-terraform -chdir=infra/terraform/components/data-plane import \
-  'sreagent_scheduled_task.s1_health_check[0]' s1-daily-health-check
-```
-
-Resolve any existing ownership in another state before importing. Provider
-0.1.2 does not model subagent handoffs or agent mode, so inspect an adopted
-investigator for unexpected handoffs before enabling the task. Pause through
-Terraform to avoid a later apply re-enabling it; if a guard fails, pause the
-task immediately in the portal, fix the guard and reconcile Terraform.
+The [S1 lab](../../../../scenarios/s1-detect-triage/README.md) uses azd and
+Bicep; its post-provision hook configures the S1 task and guard without this
+Terraform state. Stop and reconcile any previous Terraform ownership before
+using that hook.
 
 Provider 0.1.2 does not model subagent handoffs or agent mode. ServiceNow
 tools remain script-managed because their Python code contains credentials and

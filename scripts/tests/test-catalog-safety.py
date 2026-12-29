@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class CatalogSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = Path(self.tmp.name)
+        self.env = os.environ.copy()
+        self.env["PATH"] = f"{self.directory}:{self.env['PATH']}"
+        self.env["GITHUB_OUTPUT"] = str(self.directory / "outputs")
+        self.env["FAKE_CALLS"] = str(self.directory / "calls")
+        self.inputs = self.directory / "inputs.json"
+        self.inputs.write_text(json.dumps({"sreagent_data_agent_resource_id": "/agent"}))
+        self.stub("az", """
+case "$1 $2 $3" in
+  "storage blob exists") printf '%s\\n' "${FAKE_EXISTS:-false}" ;;
+  "storage blob download")
+    while [[ $# -gt 0 ]]; do
+      if [[ "$1" == "--file" ]]; then printf '%s' "$FAKE_LEGACY" >"$2"; exit; fi
+      shift
+    done
+    exit 1 ;;
+  "resource show "*) echo "https://agent.azuresre.ai" ;;
+  "account get-access-token"*) echo "fake-token" ;;
+  *) exit 1 ;;
+esac
+""")
+        self.stub("terraform", """
+echo "$*" >>"$FAKE_CALLS"
+case "$2 $3" in
+  "show -json")
+    if [[ -n "${FAKE_PLAN:-}" ]]; then printf '%s\\n' "$FAKE_PLAN"; else echo '{"variables":{"sreagent_data_agent_resource_id":{"value":"/agent"}},"resource_changes":[]}'; fi ;;
+  "state list") printf '%s' "${FAKE_STATE:-}" ;;
+  "init "*) exit 0 ;;
+  "plan "*) exit 0 ;;
+  "apply "*) exit 0 ;;
+  *) exit 1 ;;
+esac
+""")
+        self.stub("curl", """
+while [[ $# -gt 0 ]]; do
+  if [[ "$1" == "-o" ]]; then printf '{}' >"$2"; break; fi
+  shift
+done
+printf '%s %s' "${FAKE_HTTP:-404}" "${FAKE_CONTENT_TYPE:-application/json}"
+""")
+        self.stub("bash", """
+if [[ "$1" == "scripts/apply-extras.sh" ]]; then
+  printf '{"sreagent_data_agent_resource_id":"/agent"}'
+else
+  exec /bin/bash "$@"
+fi
+""")
+
+    def stub(self, name, body):
+        path = self.directory / name
+        path.write_text("#!/bin/bash\nset -eu\n" + body)
+        path.chmod(0o755)
+
+    def run_script(self, name, *args, **values):
+        env = self.env | values
+        return subprocess.run(
+            ["/bin/bash", str(ROOT / "scripts" / name), *args],
+            cwd=ROOT, env=env, text=True, capture_output=True, check=False,
+        )
+
+    def test_legacy_state_fails_closed(self):
+        run = lambda **values: self.run_script("check-legacy-data-plane-state.sh", "dev", **values)
+        self.assertEqual(run().returncode, 0)
+        self.assertEqual(run(FAKE_EXISTS="true", FAKE_LEGACY='{"version":4,"resources":[]}').returncode, 0)
+        managed = '{"version":4,"resources":[{"mode":"managed"}]}'
+        self.assertNotEqual(run(FAKE_EXISTS="true", FAKE_LEGACY=managed).returncode, 0)
+        self.assertNotEqual(run(FAKE_EXISTS="true", FAKE_LEGACY="{}").returncode, 0)
+        self.assertNotEqual(run(FAKE_EXISTS="unknown").returncode, 0)
+
+    def test_planned_creations_reject_existing_or_unavailable_objects(self):
+        plan = json.dumps({"variables": {"sreagent_data_agent_resource_id": {"value": "/agent"}}, "resource_changes": [{
+            "type": "sreagent_skill", "address": 'sreagent_skill.lab["example"]',
+            "change": {"actions": ["create"], "after": {"name": "example"}},
+        }]})
+        args = ("check-catalog-creates.sh", "unused", "catalog.tfplan", str(self.inputs))
+        self.assertEqual(self.run_script(*args, FAKE_PLAN=plan, FAKE_HTTP="404").returncode, 0)
+        existing = self.run_script(*args, FAKE_PLAN=plan, FAKE_HTTP="200")
+        self.assertNotEqual(existing.returncode, 0)
+        self.assertIn("must be imported", existing.stderr)
+        self.assertNotEqual(self.run_script(*args, FAKE_PLAN=plan, FAKE_HTTP="403").returncode, 0)
+        self.assertNotEqual(self.run_script(*args, FAKE_PLAN=plan, FAKE_CONTENT_TYPE="text/html").returncode, 0)
+        self.assertEqual(self.run_script(*args).returncode, 0)
+        self.assertNotEqual(self.run_script(*args, FAKE_PLAN='{"variables":{"sreagent_data_agent_resource_id":{"value":"/other"}},"resource_changes":[]}').returncode, 0)
+
+    def test_destroy_guards_and_empty_plan(self):
+        run = lambda mode, **values: self.run_script("destroy-catalog.sh", mode, "dev", **values)
+        self.assertEqual(run("plan").returncode, 0)
+        self.assertIn("has_catalog=false", (self.directory / "outputs").read_text())
+        self.assertEqual(run("check").returncode, 0)
+        managed = 'sreagent_skill.lab["example"]'
+        self.assertNotEqual(run("check", FAKE_STATE=managed).returncode, 0)
+        self.assertNotEqual(run("plan", FAKE_STATE='sreagent_hook.s1_guard[0]').returncode, 0)
+        self.assertEqual(run("plan", FAKE_STATE=managed).returncode, 0)
+        self.assertIn("has_catalog=true", (self.directory / "outputs").read_text())
+        self.assertEqual(run("apply", FAKE_STATE=managed).returncode, 0)
+        self.assertIn("apply -input=false catalog-destroy.tfplan", (self.directory / "calls").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
