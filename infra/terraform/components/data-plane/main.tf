@@ -1,9 +1,10 @@
 locals {
   prompt_directory = "${path.module}/../../../../recipes/azmon-lawappinsights/config/common-prompts"
+  prompt_runtime   = var.sreagent_data_catalog == null ? var.runtime_stack : (var.sreagent_data_catalog.runtime_stack == "webapp" ? "webapp" : "containerapps")
   prompt_files = {
     investigation-guidelines = "investigation-guidelines.yaml"
     safety-rules             = "safety-rules.yaml"
-    s2-orders-api-runtime    = "s2-orders-api-runtime-${var.runtime_stack}.yaml"
+    s2-orders-api-runtime    = "s2-orders-api-runtime-${local.prompt_runtime}.yaml"
     s3-aks-incident          = "s3-aks-incident.yaml"
     s4-alert-response        = "s4-alert-response.yaml"
   }
@@ -23,26 +24,37 @@ locals {
     for name in var.sreagent_data_subagents :
     name => yamldecode(file("${path.module}/../../../../${local.subagent_files[name]}")).spec
   }
+
+  catalog           = yamldecode(file("${path.module}/catalog.yaml"))
+  catalog_profile   = var.sreagent_data_catalog == null ? "disabled" : local.catalog.scenarios[var.sreagent_data_catalog.scenario][var.sreagent_data_catalog.runtime_stack]
+  catalog_selection = local.catalog.profiles[local.catalog_profile]
+  servicenow_skill = var.sreagent_data_catalog == null ? toset([]) : (
+    var.sreagent_data_catalog.include_servicenow_skill ? toset(["servicenow-incident-update"]) : toset([])
+  )
+  prompts   = setunion(var.sreagent_data_common_prompts, toset(local.catalog.prompts[local.catalog_selection.prompts]))
+  skills    = setunion(var.sreagent_data_skills, toset(local.catalog.skills[local.catalog_selection.skills]), local.servicenow_skill)
+  knowledge = setunion(var.sreagent_data_knowledge_files, toset(local.catalog.knowledge[local.catalog_selection.knowledge]))
 }
 
 resource "sreagent_common_prompt" "lab" {
-  for_each = var.sreagent_data_common_prompts
+  for_each = local.prompts
 
   name   = each.key
   prompt = yamldecode(file("${local.prompt_directory}/${local.prompt_files[each.key]}")).spec.prompt
 }
 
 resource "sreagent_skill" "lab" {
-  for_each = var.sreagent_data_skills
+  for_each = local.skills
 
   name          = each.key
   skill_content = file("${path.module}/../../../../.github/skills/${each.key}/SKILL.md")
   description   = yamldecode(split("---", file("${path.module}/../../../../.github/skills/${each.key}/SKILL.md"))[1]).description
   tools         = local.skill_tools[each.key]
+
 }
 
 resource "sreagent_knowledge_file" "lab" {
-  for_each = var.sreagent_data_knowledge_files
+  for_each = local.knowledge
 
   name      = trimsuffix(each.key, ".md")
   file_name = each.key

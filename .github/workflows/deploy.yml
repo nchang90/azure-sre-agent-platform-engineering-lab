@@ -35,6 +35,10 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: sre-agent-lab-${{ inputs.environment || 'sbox' }}
+  cancel-in-progress: false
+
 jobs:
   plan:
     if: github.event_name == 'schedule' || inputs.plan || inputs.apply
@@ -67,6 +71,9 @@ jobs:
           terraform_version: 1.15.7
           terraform_wrapper: false
 
+      - name: Check legacy data-plane ownership
+        run: bash scripts/check-legacy-data-plane-state.sh "$ENVIRONMENT"
+
       - name: Terraform init
         run: terraform -chdir=infra/terraform/components init -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
 
@@ -76,40 +83,31 @@ jobs:
       - name: Terraform plan
         run: terraform -chdir=infra/terraform/components plan -out=tfplan -var-file=../environments/${{ env.ENVIRONMENT }}.tfvars -var="runtime=${RUNTIME}"
 
-      - name: Encrypt Terraform plan
-        env:
-          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
-        run: |
-          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
-            --symmetric --cipher-algo AES256 \
-            --output infra/terraform/components/tfplan.gpg infra/terraform/components/tfplan \
-            3<<<"$TF_PLAN_ENCRYPTION_KEY"
-
-      - name: Upload encrypted plan
+      - name: Upload Terraform plan
         uses: actions/upload-artifact@v4
         with:
           name: terraform-plan-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            infra/terraform/components/tfplan.gpg
+            infra/terraform/components/tfplan
             infra/terraform/components/.terraform.lock.hcl
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
 
-  approval:
+  approve_infrastructure:
     if: github.event_name == 'schedule' || inputs.apply
     needs: plan
     runs-on: ubuntu-latest
     environment: terraform-apply
+    permissions: {}
     steps:
-      - name: Confirm approval
-        run: echo "Terraform deployment approved."
+      - run: echo "Infrastructure plan approved."
 
   deploy:
-    if: github.event_name == 'schedule' || inputs.apply
-    needs: [plan, approval]
+    needs: [plan, approve_infrastructure]
     runs-on: ubuntu-latest
+    outputs:
+      catalog_artifact_name: data-plane-plan-${{ github.run_id }}-${{ github.run_attempt }}
     env: *terraform_env
     steps:
       - name: Checkout repository
@@ -128,13 +126,7 @@ jobs:
           terraform_version: 1.15.7
           terraform_wrapper: false
 
-      - name: Install kubectl
-        uses: azure/setup-kubectl@v4
-
-      - name: Install Python dependencies
-        run: pip install pyyaml
-
-      - name: Download encrypted plan
+      - name: Download Terraform plan
         uses: actions/download-artifact@v4
         with:
           name: ${{ needs.plan.outputs.artifact_name }}
@@ -143,14 +135,63 @@ jobs:
       - name: Terraform init
         run: terraform -chdir=infra/terraform/components init -lockfile=readonly -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
 
-      - name: Decrypt Terraform plan
-        env:
-          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
-        run: |
-          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
-            --decrypt --output infra/terraform/components/tfplan infra/terraform/components/tfplan.gpg \
-            3<<<"$TF_PLAN_ENCRYPTION_KEY"
+      - name: Deploy infrastructure
+        run: bash scripts/deploy.sh --infrastructure-only "$ENVIRONMENT" tfplan
 
-      - name: Deploy
-        run: bash scripts/deploy.sh "${ENVIRONMENT}" tfplan
+      - name: Plan data-plane catalog
+        run: bash scripts/deploy.sh --data-plane-plan "$ENVIRONMENT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: data-plane-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: infra/terraform/components/data-plane/catalog.tfplan
+          if-no-files-found: error
+          retention-days: 7
+
+  approve_catalog:
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: terraform-apply
+    permissions: {}
+    steps:
+      - run: echo "Data-plane catalog plan approved."
+
+  data_plane_apply:
+    needs: [deploy, approve_catalog]
+    runs-on: ubuntu-latest
+    env: *terraform_env
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: hashicorp/setup-terraform@v3.1.0
+        with:
+          terraform_version: 1.15.7
+          terraform_wrapper: false
+      - uses: azure/setup-kubectl@v4
+      - name: Install Python dependencies
+        run: pip install pyyaml
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.deploy.outputs.catalog_artifact_name }}
+          path: infra/terraform/components/data-plane
+      - name: Initialize Terraform backends
+        run: |
+          cd infra/terraform/components
+          terraform init -input=false -backend-config="../backend/${ENVIRONMENT}.backend.tfvars"
+          terraform -chdir=data-plane init -input=false -lockfile=readonly \
+            -backend-config="../../backend/${ENVIRONMENT}.backend.tfvars" \
+            -backend-config="key=${ENVIRONMENT}_sreagent_catalog.tfstate"
+      - name: Recheck catalog ownership
+        run: |
+          bash scripts/check-legacy-data-plane-state.sh "$ENVIRONMENT"
+          inputs="$(mktemp)"
+          trap 'rm -f "$inputs"' EXIT
+          env -u RUNTIME_STACK_OVERRIDE bash scripts/apply-extras.sh --data-plane-inputs "$ENVIRONMENT" >"$inputs"
+          bash scripts/check-catalog-creates.sh infra/terraform/components/data-plane catalog.tfplan "$inputs"
+      - name: Apply approved data-plane plan
+        run: terraform -chdir=infra/terraform/components/data-plane apply -input=false catalog.tfplan
+      - name: Complete deployment
+        run: bash scripts/deploy.sh --finish "$ENVIRONMENT"

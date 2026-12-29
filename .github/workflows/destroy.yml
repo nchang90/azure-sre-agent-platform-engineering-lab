@@ -25,7 +25,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: sre-agent-destroy-${{ github.ref }}
+  group: sre-agent-lab-${{ inputs.environment || 'sbox' }}
   cancel-in-progress: false
 
 jobs:
@@ -33,6 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       artifact_name: terraform-destroy-plan-${{ github.run_id }}-${{ github.run_attempt }}
+      catalog_artifact_name: catalog-destroy-plan-${{ github.run_id }}-${{ github.run_attempt }}
+      has_catalog: ${{ steps.catalog.outputs.has_catalog }}
     env: &terraform_env
       ENVIRONMENT: ${{ inputs.environment || 'sbox' }}
       ARM_USE_OIDC: "true"
@@ -68,32 +70,43 @@ jobs:
       - name: Terraform init
         run: terraform -chdir=infra/terraform/components init -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
 
+      - name: Plan catalog destruction
+        id: catalog
+        run: bash scripts/destroy-catalog.sh plan "$ENVIRONMENT"
+
       - name: Terraform destroy plan
         run: terraform -chdir=infra/terraform/components plan -destroy -refresh=false -out=tfdestroy -var-file=../environments/${{ env.ENVIRONMENT }}.tfvars
 
-      - name: Encrypt Terraform plan
-        env:
-          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
-        run: |
-          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
-            --symmetric --cipher-algo AES256 \
-            --output infra/terraform/components/tfdestroy.gpg infra/terraform/components/tfdestroy \
-            3<<<"$TF_PLAN_ENCRYPTION_KEY"
+      - name: Upload catalog destroy plan
+        if: steps.catalog.outputs.has_catalog == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalog-destroy-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: infra/terraform/components/data-plane/catalog-destroy.tfplan
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Upload encrypted plan
+      - name: Upload Terraform plan
         uses: actions/upload-artifact@v4
         with:
           name: terraform-destroy-plan-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            infra/terraform/components/tfdestroy.gpg
+            infra/terraform/components/tfdestroy
             infra/terraform/components/.terraform.lock.hcl
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
 
-  destroy:
+  approve_destroy:
     needs: plan
+    runs-on: ubuntu-latest
+    environment: terraform-apply
+    permissions: {}
+    steps:
+      - run: echo "Destroy plans approved."
+
+  destroy:
+    needs: [plan, approve_destroy]
     runs-on: ubuntu-latest
     env: *terraform_env
     steps:
@@ -113,7 +126,7 @@ jobs:
           terraform_version: 1.15.7
           terraform_wrapper: false
 
-      - name: Download encrypted plan
+      - name: Download Terraform plan
         uses: actions/download-artifact@v4
         with:
           name: ${{ needs.plan.outputs.artifact_name }}
@@ -122,14 +135,19 @@ jobs:
       - name: Terraform init
         run: terraform -chdir=infra/terraform/components init -lockfile=readonly -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
 
-      - name: Decrypt Terraform plan
-        env:
-          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
-        run: |
-          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
-            --decrypt --output infra/terraform/components/tfdestroy infra/terraform/components/tfdestroy.gpg \
-            3<<<"$TF_PLAN_ENCRYPTION_KEY"
+      - name: Download catalog destroy plan
+        if: needs.plan.outputs.has_catalog == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.catalog_artifact_name }}
+          path: infra/terraform/components/data-plane
+
+      - name: Destroy catalog
+        if: needs.plan.outputs.has_catalog == 'true'
+        run: bash scripts/destroy-catalog.sh apply "$ENVIRONMENT"
+
+      - name: Verify catalog is empty
+        run: bash scripts/destroy-catalog.sh check "$ENVIRONMENT"
 
       - name: Apply destroy plan
         run: terraform -chdir=infra/terraform/components apply tfdestroy

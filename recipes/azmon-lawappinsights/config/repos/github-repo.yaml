@@ -2,9 +2,9 @@
 # commits, PRs and workflow runs that caused it — the evidence S2's Correlate step
 # needs. The agent reads it through the FindConnectedGitHubRepo tool.
 #
-# {{githubRepo}} is substituted at apply time by scripts/apply-extras.sh from, in
+# Legacy recipe reference. Terraform derives the deployed repository URL from, in
 # order: GITHUB_REPOSITORY (set automatically in GitHub Actions), then the origin
-# remote. Short "owner/repo" is normalized to a full URL by the API client.
+# remote. Short "owner/repo" is normalized when generating Terraform inputs.
 name: github-repo
 spec:
   url: "{{githubRepo}}"

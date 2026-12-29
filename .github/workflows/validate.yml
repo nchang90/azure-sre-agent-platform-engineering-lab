@@ -37,6 +37,8 @@ jobs:
           else
             echo "No shell scripts to lint"
           fi
+      - name: Test catalog safety checks
+        run: python3 scripts/tests/test-catalog-safety.py
 
   markdownlint:
     runs-on: ubuntu-latest
