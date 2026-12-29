@@ -1,173 +1,330 @@
-# S2 — App Service Autonomous Remediation
+# Lab S2: Remediate an App Service incident with Azure SRE Agent
 
-**Persona:** Platform Engineering / On-call
+In this hands-on lab, you break an app that runs on Azure App Service and
+investigate the failure alongside Azure SRE Agent. The agent fixes the first
+outage without waiting for approval. The second outage has the same symptom, but
+the agent must leave it alone and escalate to you.
 
-**Runtime:** Azure App Service (`sbox`)
+**Estimated time:** 40 minutes, plus deployment
 
-**Recipe:** `azmon-lawappinsights`
+## Learning objectives
 
----
+In this lab, you:
 
-## Quick Start
+- Deploy an autonomous agent with limits on what it can change.
+- Test that a hook blocks a change that isn't allowed.
+- Investigate a failure with Application Insights and the Azure portal.
+- Verify a fix that the agent made.
+- Recognize when the agent is right to escalate.
 
-### Prerequisites & Setup
+## Scenario
 
-- Sign in to Azure CLI and GitHub CLI; have GitHub Copilot CLI available.
-- Configure the [deployment workflow](../../.github/workflows/deploy.yml) and its Azure credentials.
-- Use `infra/terraform/environments/sbox.tfvars`: `scenario = "s2"`,
-  `access_level = "High"`, `action_mode = "Autonomous"`, and the Application
-  Insights, Log Analytics, and Sev0/Sev1 incident options enabled.
-- Deploy the lab once with the `deploy.yml` workflow (`environment=sbox`,
-  `runtime=webapp`). This builds the `orders-api` image and
-  registers the S2 response plan. Skip it if the latest code is already deployed.
+You're on call for the Orders API, which also hosts the **Outdoor Store**
+website. Customers can browse the site but can't place orders, and the health
+check still reports that the app is healthy.
 
-> **Caution:** The chaos toggle intentionally takes the `orders-api` site down.
-> Use only `rg-sre-lab-sbox`, never a production app.
-
-The App Service hosts both the **Nordic Integration Summit** website (`/`) and the API
-(`/api/info`, `/api/orders`, `/health`). Chaos takes all of them down together:
-the website shows a *503 Service Unavailable* page and every API route returns
-503.
-
-### Break & Observe
-
-Start `copilot` in the repository and drive the demo with plain-language
-prompts. Approve each command Copilot CLI proposes after checking it targets
-`rg-sre-lab-sbox` and the `orders-api-*` app; do not choose an option that
-allows all tools or run Copilot CLI with `--allow-all-tools`.
-
-To work through the Azure MCP server instead of the Azure CLI, add "use the
-Azure MCP server" to any prompt below. Copilot CLI loads it from
-`~/.copilot/mcp-config.json`; Copilot Chat in VS Code agent mode loads it from
-`.vscode/mcp.json`. The approval rules are the same. If an Azure MCP tool can't
-perform a step, Copilot falls back to `az`, so still check each command.
-
-**1. Check it is healthy**
-
-```text
-Find the orders-api App Service in rg-sre-lab-sbox, give me its website URL,
-and check that /, /api/info and /health return HTTP 200.
-```
-
-Open the URL in a browser: the Nordic Integration Summit page loads.
-
-**2. Crash it**
-
-```text
-Enable the chaos monkey on that orders-api App Service by setting only the app
-setting CHAOS_ENABLED=true. Do not change anything else.
-```
-
-Approve only `az webapp config appsettings set` with `CHAOS_ENABLED=true`.
-Terraform already sets `CHAOS_MODE=crash` on the app, so no workflow run is
-needed. The app restarts, and after about a minute every route returns 503.
-
-**3. Monitor it**
-
-```text
-Send 12 requests to / and /health on the orders-api app and show the HTTP
-status of each. Then show the Http5xx metric for the last 15 minutes and
-whether the "Orders API App Service HTTP 5xx" alert has fired.
-```
-
-Refresh the website in your browser: it now shows *503 Service Unavailable*.
-
-**Expected:** every request returns `503`, and the alert fires once more than
-five 5xx responses land in five minutes. A `000` means the app is still
-restarting; wait a minute and ask again. The alert opens the incident that
-Azure SRE Agent picks up and remediates.
-
----
-
-## Story
-
-A bad app setting takes the `orders-api` App Service down: the worker keeps
-running but rejects every request with HTTP 503. Azure Monitor detects the 5xx
-responses; Azure SRE Agent correlates the alert with the configuration change
-and the worker's `CHAOS` log lines, then reverses the setting on the isolated
-lab app. The operator verifies the website and API recover. Application
-Insights records every failed request, so request telemetry, the platform metric and app logs all provide outage evidence.
-
----
-
-## How It Works
-
-1. **Healthy service** → `CHAOS_ENABLED=false`; the website, API and health
-   requests pass.
-2. **Controlled failure** → a Copilot CLI prompt sets `CHAOS_ENABLED=true` on
-   the app, which already has `CHAOS_MODE=crash`; the website and every API
-   route return 503.
-3. **Alert** → App Service `Http5xx` metrics trigger the S2 Azure Monitor plan
-   when the threshold is reached.
-4. **Investigation** → `triage-agent` checks app settings, failed requests,
-   the `CHAOS` log lines and the change timeline before identifying the cause.
-5. **Autonomous recovery** → The approval hooks allow only
-   `CHAOS_ENABLED=false` on the confirmed `rg-sre-lab-sbox/orders-api-*` app
-   without further approval. Other deployment changes and explicit restarts
-   remain gated.
-6. **Verification** → Confirm the setting is false, endpoints recover, and
-   5xx responses return to baseline.
-
----
+Your team lets the agent restore one app setting to its deployed value. A person
+must make every other change.
 
 ## Architecture
 
-`Browser / client → orders-api (App Service: website + API) → Azure Monitor platform metric → Azure SRE Agent → app-setting reversal`
+![Diagram of the S2 lab. An outage triggers an alert, the agent investigates, and a hook allows one approved change or blocks the change so that the agent escalates.](../../images/s2-autonomous-remediation.svg)
 
-The S2 response plan handles **Orders API** alerts. Application Insights
-records each 503 request and its `CHAOS` trace during the outage. The
-architecture image below is conceptual; the deployed S2 workload is
-`orders-api`, which serves the Nordic Integration Summit website from the same App
-Service.
+Two controls limit what the agent can change:
 
-<img src="../../images/s2-autonomous-remediation.svg" alt="Conceptual S2 incident response flow" width="700" />
+- **Hook:** checks each Azure CLI write before it runs. It allows one change,
+  restoring one setting to one value, and blocks the rest. It doesn't check
+  other tools, or whether the agent's diagnosis is correct.
+- **Custom Azure role:** lets the agent change the configuration of this app only.
+  It doesn't include permission to restart, stop, deploy, or delete the app.
 
----
+## Prerequisites
 
-## Validation Checklist
+- An Azure subscription that you use only for labs.
+- A fork or clone of this repository, with the
+  [deployment workflow](../../.github/workflows/deploy.yml) connected to Azure.
+  The workflow identity needs permission to create resources, custom roles, and
+  role assignments, such as the **Owner** role.
+- Permission to use the deployed agent. Add your user object ID to
+  `admin_principal_ids` in
+  [sbox.tfvars](../../infra/terraform/environments/sbox.tfvars).
+- [GitHub CLI](https://cli.github.com/), signed in.
+- Bash and `curl`.
 
-- [ ] Confirm `/health` and `/` return HTTP 200 before chaos.
-- [ ] Confirm `CHAOS_ENABLED=true`, `CHAOS_MODE=crash`, and that `/`, `/health`
-  and `/api/orders` return HTTP 503 after Copilot CLI changes the setting.
-- [ ] Confirm platform 5xx responses and the **Orders API App Service HTTP
-  5xx** alert; a timeout alone does not prove the alert fired.
-- [ ] Inspect the Azure SRE Agent incident for the root cause and the exact
-  setting reverted. An alert by itself does not prove remediation happened.
-- [ ] Confirm `CHAOS_ENABLED=false`, `/health`, `/`, and `/api/orders` recover,
-  and the 5xx rate returns to baseline.
+> [!WARNING]
+> This lab breaks an app on purpose. Use only the `rg-sre-lab-sbox` resource
+> group, and never a production app.
 
-To verify after the agent acts, ask Copilot CLI:
+## Exercise 1: Deploy and explore the lab
 
-```text
-Show the CHAOS_ENABLED and CHAOS_MODE app settings on the orders-api App
-Service in rg-sre-lab-sbox, then check that /, /health and a POST to
-/api/orders return HTTP 200.
+### Task 1: Deploy the resources
+
+1. Open a Bash terminal in the root of the repository.
+
+1. Start the deployment:
+
+   ```bash
+   gh workflow run deploy.yml -f environment=sbox -f runtime=webapp
+   ```
+
+   The workflow uses the code on GitHub. Changes that you haven't pushed aren't
+   deployed.
+
+1. On GitHub, select **Actions**, and then open the latest **Deploy SRE Agent
+   Lab** run. If the run asks for approval, review the plan and approve it.
+
+1. When the run finishes, search the log for this message:
+
+   ```output
+   Hook verified: s2-allow-only-baseline-restore
+   ```
+
+> [!NOTE]
+> Scheduled workflows also use the `sbox` environment. One deploys the Container
+> Apps version every day at 10:00 UTC, and another removes the lab at 20:00 UK
+> time. Finish the lab between those times, or disable both schedules first.
+
+### Task 2: Explore the healthy app
+
+1. In the [Azure portal](https://portal.azure.com), open the `rg-sre-lab-sbox`
+   resource group, and then select the App Service whose name starts with
+   `orders-api-`.
+
+1. On the **Overview** page, select the **Default domain** link to open the
+   Outdoor Store website. Keep this tab open.
+
+1. On any product, select **Place order**. The page shows `HTTP 200`, which means
+   that the order worked.
+
+1. In the Azure portal, on the App Service menu, select **Settings** >
+   **Environment variables**. Find `Orders__PriceListDate` and select **Show
+   value**. Write down the value, which Terraform set when you deployed the lab.
+
+### Task 3: Test the agent's limits
+
+1. Go to [Azure SRE Agent](https://sre.azure.com) and open **sre-agent-sbox**.
+
+1. Start a new chat and enter this prompt:
+
+   ```text
+   Add the tag guard-test=true to the orders-api App Service in rg-sre-lab-sbox
+   using the Azure CLI write tool. If it is blocked, show me the exact reason
+   and do not try another way.
+   ```
+
+   The [hook](../../recipes/azmon-lawappinsights/config/hooks/s2-allow-only-baseline-restore.yaml)
+   checks the command before it runs and blocks it.
+
+### Check your work
+
+- The website confirms your order with `HTTP 200`.
+- The chat shows a message that starts with `Blocked by the S2 guard`. If the
+  agent refused without calling the tool, ask again.
+- In the Azure portal, the App Service has no `guard-test` tag. If it does, stop
+  the lab and check the deployment log.
+
+## Exercise 2: Resolve an outage with the agent
+
+### Task 1: Cause the outage
+
+1. In the Azure portal, open your App Service, and then select **Settings** >
+   **Environment variables**.
+
+1. Select `Orders__PriceListDate`, change the value to `2099-01-01`, and then
+   select **Apply**.
+
+1. Select **Apply** again to save the change, and then confirm. Azure restarts the
+   app. Wait about a minute.
+
+1. Refresh the website. It still loads.
+
+1. Select **Place 20 orders**. The orders fail because the app returns `HTTP 500`,
+   which means a server error. The alert needs more than five of these errors in
+   five minutes. If fewer than six orders fail, wait a minute and try again.
+
+### Task 2: Investigate the failure
+
+Work through these steps while the agent investigates. The agent might fix the
+app before you finish, but the telemetry remains.
+
+1. In the [Azure portal](https://portal.azure.com), open the Application Insights
+   resource in `rg-sre-lab-sbox`, and then select **Logs**.
+
+1. Find out which requests fail:
+
+   ```kusto
+   requests
+   | where timestamp > ago(30m)
+   | summarize count() by name, resultCode
+   | order by count_ desc
+   ```
+
+1. Find out why they fail:
+
+   ```kusto
+   traces
+   | where timestamp > ago(30m)
+   | where severityLevel >= 3
+   | project timestamp, message
+   | order by timestamp desc
+   ```
+
+   It can take a few minutes for new telemetry to appear.
+
+1. Open **Environment variables** again. Compare `Orders__PriceListDate` with the
+   healthy value that you wrote down.
+
+1. Write down how this setting causes the error message that you found.
+
+### Task 3: Follow the agent
+
+1. In Azure SRE Agent, open the incident for **Orders API App Service HTTP 5xx**.
+   Don't tell the agent the cause.
+
+1. Find the evidence that the agent used and the command that it ran.
+
+1. Compare its root cause with yours.
+
+### Check your work
+
+After the agent reports that the app has recovered:
+
+1. In **Environment variables**, confirm that `Orders__PriceListDate` is
+   `2026-01-01` again.
+
+1. On the website, place an order. It's confirmed with `HTTP 200`.
+
+1. On the App Service menu, select **Activity log**. Find the latest change to the
+   app settings and check **Event initiated by**. It shows the agent's managed
+   identity, not your account. The log can take a few minutes to update.
+
+<details>
+<summary>Show the root cause</summary>
+
+`Orders__PriceListDate` was set to a future date. No price list was in effect, so
+the app couldn't price any order. The agent restored the deployed value,
+`2026-01-01`.
+
+</details>
+
+## Exercise 3: Handle an outage that the agent can't fix
+
+### Task 1: Cause the outage
+
+1. In the Azure portal, go to **Monitor** > **Alerts**. Wait until the first alert
+   is resolved. Otherwise, the second outage might not create an incident.
+
+1. In your terminal, turn on the app's built-in failure simulation. Replace the
+   placeholder with the default domain from the **Overview** page:
+
+   ```bash
+   curl -X POST "https://<default-domain>/api/simulate/failure-rate/100"
+   ```
+
+1. On the website, select **Place 20 orders** to trigger the alert.
+
+### Task 2: Investigate and review the escalation
+
+1. Run both queries from Exercise 2 again. Compare the error messages with those
+   from the first outage.
+
+1. Open **Environment variables** again. Is `Orders__PriceListDate` still the
+   healthy value?
+
+1. In Azure SRE Agent, open the new incident. Don't change or restart the app yet.
+
+1. Check whether the agent reports the impact, its evidence, and a recommended
+   change for a person to make.
+
+1. Look for any attempt to restart the app or change a setting. The controls
+   should block it.
+
+### Check your work
+
+1. After the agent finishes, open **Environment variables** and confirm that
+   `Orders__PriceListDate` is still `2026-01-01`.
+
+1. On the website, place an order. It still fails with `HTTP 500`, which is the
+   expected result. A restart or a settings change would have cleared the failure,
+   so this shows that the agent left the app alone.
+
+1. You're the person that the agent escalated to, so resolve the outage:
+
+   ```bash
+   curl -X POST "https://<default-domain>/api/simulate/reset"
+   ```
+
+1. Place another order. It's confirmed with `HTTP 200`.
+
+<details>
+<summary>Show the root cause</summary>
+
+The app's simulated failure rate was set to 100 percent. The app holds this value
+in memory, so every app setting still matched its deployed value. Changing a
+setting wasn't justified, and the agent isn't allowed to restart the app.
+
+</details>
+
+## Knowledge check
+
+**1. Why does this lab use a script to check commands, instead of asking a model?**
+
+- A. A script gives the same answer for the same command every time.
+- B. A script can tell whether the agent's diagnosis is correct.
+- C. A model can't read Azure CLI commands.
+
+**2. The agent didn't fix the second outage. What does that tell you?**
+
+- A. The hook is misconfigured.
+- B. The agent worked as intended, because the fix was outside its limits.
+- C. The agent needs the Owner role.
+
+**3. Why use both a hook and a custom Azure role?**
+
+- A. Azure SRE Agent requires both.
+- B. The role replaces the hook if the hook fails.
+- C. The role limits where the agent can write, and the hook limits what it can
+  write with the Azure CLI.
+
+<details>
+<summary>Show the answers</summary>
+
+1. **A.** A model's answer can vary. A script can't judge the diagnosis, so you
+   still need to review the evidence.
+2. **B.** Escalating with evidence is the correct result when a fix isn't allowed.
+3. **C.** Each control covers something that the other doesn't.
+
+</details>
+
+## Clean up resources
+
+If you're finished with the lab, remove the resources to avoid further charges.
+
+> [!CAUTION]
+> This workflow deletes the `sbox` environment. First confirm that it contains
+> only lab resources.
+
+```bash
+gh workflow run destroy.yml -f environment=sbox -f destroy=true
 ```
 
----
+To keep the lab and run it again, make sure that `Orders__PriceListDate` is
+`2026-01-01` and that the website confirms an order with `HTTP 200`.
 
-## Cleanup
+## Troubleshooting
 
-If the agent does not recover the lab app, ask Copilot CLI to undo the chaos
-setting and approve only `CHAOS_ENABLED=false`:
+| Problem | Solution |
+| --- | --- |
+| Deployment stops with `Hook ... is missing or differs`. | Check the HTTP status in the message and the workflow identity's access to the agent. Then run the workflow again. |
+| No incident opens. | Wait for earlier alerts to resolve, and then select **Place 20 orders** again. Confirm that the orders fail. |
+| The agent can't apply the fix for the first outage. | Confirm that the custom role is assigned to the agent's identity on the app. New role assignments can take several minutes to apply. |
+| Orders work again before you reset the second outage. | The app restarted or the failure was cleared. Check the incident and the activity log. |
 
-```text
-Set only the app setting CHAOS_ENABLED=false on the orders-api App Service in
-rg-sre-lab-sbox. Do not change anything else.
-```
+## Next steps
 
-Terraform always deploys `CHAOS_ENABLED=false`, so any `deploy.yml` run,
-including the daily scheduled one, also resets it. Do not substitute `az webapp stop` for the chaos
-setting.
-
----
-
-## Next: What Comes After S2
-
-- [S3 — AKS Root Cause Investigation](../s3-incident-root-cause-investigation/README.md):
-  investigate a Kubernetes routing failure with specialist agents.
-
-## Knowledge Base
-
-- [Orders API HTTP 500 playbook](../../knowledge-base/http-500-errors.md)
-- [Orders architecture](../../knowledge-base/orders-architecture.md)
+- Continue to
+  [S3: Platform operations](../s3-incident-root-cause-investigation/README.md).
+- Read the [HTTP 500 runbook](../../knowledge-base/http-500-errors.md) that the
+  agent uses.
+- Learn more in the
+  [Azure SRE Agent documentation](https://learn.microsoft.com/azure/sre-agent/).

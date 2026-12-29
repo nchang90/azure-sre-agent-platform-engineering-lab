@@ -1,0 +1,16 @@
+# S2 on App Service: autonomous, limited by the s2-allow-only-baseline-restore hook.
+# Merging is off so a second outage opens its own investigation.
+metadata:
+  name: s2-orders-api-webapp-5xx
+spec:
+  name: S2 Orders API App Service 5xx Remediation
+  incidentPlatform: AzMonitor
+  isEnabled: true
+  priorities:
+  - Sev1
+  titleContains: Orders API App Service HTTP 5xx
+  handlingAgent: triage-agent
+  agentMode: autonomous
+  deepInvestigationEnabled: true
+  mergeEnabled: false
+  maxAutomatedInvestigationAttempts: 3

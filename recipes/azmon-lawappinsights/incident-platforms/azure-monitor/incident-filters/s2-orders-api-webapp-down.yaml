@@ -1,0 +1,14 @@
+# S2 on App Service: a site that is down has no approved autonomous fix.
+metadata:
+  name: s2-orders-api-webapp-down
+spec:
+  name: S2 Orders API App Service Down Investigation
+  incidentPlatform: AzMonitor
+  isEnabled: true
+  priorities:
+  - Sev1
+  titleContains: Orders API App Service down
+  handlingAgent: triage-agent
+  agentMode: review
+  deepInvestigationEnabled: true
+  maxAutomatedInvestigationAttempts: 3

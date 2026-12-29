@@ -8,10 +8,7 @@ spec:
   hook:
     type: prompt
     prompt: >-
-      Require human approval to restart, scale or recycle a resource. The only
-      exception is the implicit restart when setting solely CHAOS_ENABLED=false
-      on rg-sre-lab-sbox/orders-api-* after confirming CHAOS_MODE=crash and
-      CHAOS_ENABLED=true. Explicit restarts still need approval. State the
+      Require human approval to restart, scale or recycle a resource. State the
       command and target when asking for approval.
     matcher: ^(RunAzCliWriteCommands|restart_.*|scale_.*)$
   permissionDecision: allow

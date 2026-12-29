@@ -12,9 +12,9 @@ resource "azurerm_service_plan" "webapps" {
   tags                = var.tags
 }
 
-resource "azurerm_linux_web_app" "conference_web" {
+resource "azurerm_linux_web_app" "orders_api" {
   count               = local.webapps_enabled ? 1 : 0
-  name                = "conference-web-${local.suffix}"
+  name                = "orders-api-${local.suffix}"
   resource_group_name = azurerm_resource_group.agent.name
   location            = var.location
   service_plan_id     = azurerm_service_plan.webapps[0].id
@@ -35,7 +35,7 @@ resource "azurerm_linux_web_app" "conference_web" {
     container_registry_managed_identity_client_id = azurerm_user_assigned_identity.apps[0].client_id
 
     application_stack {
-      docker_image_name = "${azurerm_container_registry.acr[0].login_server}/conference-web:latest"
+      docker_image_name = "${azurerm_container_registry.acr[0].login_server}/orders-api:latest"
     }
   }
 
@@ -43,7 +43,11 @@ resource "azurerm_linux_web_app" "conference_web" {
     APPLICATIONINSIGHTS_CONNECTION_STRING = local.effective_ai_conn_str
     WEBSITES_PORT                         = tostring(local.scenario_value == "s2" ? 8080 : var.webapp_port)
     }, local.scenario_value == "s2" ? {
-    CHAOS_ENABLED = "false"
-    CHAOS_MODE    = "crash"
+    Orders__PriceListDate = "2026-01-01"
   } : {})
+}
+
+moved {
+  from = azurerm_linux_web_app.conference_web
+  to   = azurerm_linux_web_app.orders_api
 }

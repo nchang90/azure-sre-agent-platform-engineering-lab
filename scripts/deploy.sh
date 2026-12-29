@@ -108,7 +108,7 @@ deploy_aks_workload() {
 }
 
 build_and_update_images() {
-  local acr_name login_server orders_api conference_web change_lookup runtime_stack agent_id resource_group
+  local acr_name login_server orders_api change_lookup runtime_stack agent_id resource_group
   acr_name="$(read_tf acr_name)"
 
   if [[ -z "$acr_name" ]]; then
@@ -118,7 +118,6 @@ build_and_update_images() {
 
   login_server="$(read_tf acr_login_server)"
   orders_api="$(read_tf orders_api_name)"
-  conference_web="$(read_tf conference_web_name)"
   change_lookup="$(read_tf change_lookup_name)"
   runtime_stack="$(read_tf runtime_stack)"
   agent_id="$(read_tf agent_id)"
@@ -137,8 +136,8 @@ build_and_update_images() {
       ok "Container Apps updated."
       ;;
     webapp)
-      az acr build --registry "$acr_name" --image conference-web:latest src/orders-api/
-      az webapp restart --resource-group "$resource_group" --name "$conference_web"
+      az acr build --registry "$acr_name" --image orders-api:latest src/orders-api/
+      az webapp restart --resource-group "$resource_group" --name "$orders_api"
       ok "App Service app restarted."
       ;;
     *)

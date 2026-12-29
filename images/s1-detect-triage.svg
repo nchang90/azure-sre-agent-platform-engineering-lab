@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="420" viewBox="0 0 1040 420" role="img" aria-labelledby="title desc">
+  <title id="title">S1 read-only health review</title>
+  <desc id="desc">You chat with Azure SRE Agent, which has Low access and runs in Review mode. The agent and a daily scheduled task use a read-only health investigator, which checks Azure Monitor and Log Analytics. A hook blocks Azure CLI writes. Application Insights stores the agent's telemetry. The lab also deploys a Container Apps environment, a virtual network and a Key Vault.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1e1e1e"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #1e1e1e; text-anchor: middle; }
+      .label { font-size: 17px; font-weight: 600; }
+      .small { font-size: 14px; fill: #444; }
+      .box { stroke-width: 2; }
+      .line { stroke: #1e1e1e; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1040" height="420" fill="#fff"/>
+
+  <rect class="box" x="30" y="40" width="200" height="90" rx="12" fill="#e7f5ff" stroke="#4a9eed"/>
+  <text x="130" y="80" class="label">You</text>
+  <text x="130" y="104" class="small">ask about the resources</text>
+
+  <rect class="box" x="290" y="40" width="200" height="90" rx="12" fill="#e5dbff" stroke="#8b5cf6"/>
+  <text x="390" y="80" class="label">Azure SRE Agent</text>
+  <text x="390" y="104" class="small">Low access, Review mode</text>
+
+  <rect class="box" x="550" y="40" width="200" height="90" rx="12" fill="#d3f9d8" stroke="#22c55e"/>
+  <text x="650" y="80" class="label">Health investigator</text>
+  <text x="650" y="104" class="small">read-only tools</text>
+
+  <rect class="box" x="810" y="40" width="200" height="90" rx="12" fill="#ffe3e3" stroke="#ef4444"/>
+  <text x="910" y="80" class="label">Azure Monitor</text>
+  <text x="910" y="104" class="small">resource health</text>
+
+  <rect class="box" x="30" y="210" width="200" height="90" rx="12" fill="#fff3bf" stroke="#ca8a04"/>
+  <text x="130" y="250" class="label">Hook</text>
+  <text x="130" y="274" class="small">blocks Azure CLI writes</text>
+
+  <rect class="box" x="290" y="210" width="200" height="90" rx="12" fill="#ffe3e3" stroke="#ef4444"/>
+  <text x="390" y="250" class="label">Application Insights</text>
+  <text x="390" y="274" class="small">agent telemetry</text>
+
+  <rect class="box" x="550" y="210" width="200" height="90" rx="12" fill="#ffe8cc" stroke="#f59e0b"/>
+  <text x="650" y="250" class="label">Daily health review</text>
+  <text x="650" y="274" class="small">scheduled, paused at first</text>
+
+  <rect class="box" x="810" y="210" width="200" height="90" rx="12" fill="#ffe3e3" stroke="#ef4444"/>
+  <text x="910" y="250" class="label">Log Analytics</text>
+  <text x="910" y="274" class="small">you add the connector</text>
+
+  <rect class="box" x="30" y="345" width="980" height="45" rx="12" fill="#f8f9fa" stroke="#adb5bd"/>
+  <text x="520" y="373" class="small">Also deployed: Container Apps environment, and by default a virtual network and Key Vault</text>
+
+  <path class="line" d="M230 75 H288"/>
+  <path class="line" d="M230 255 H260 V105 H288"/>
+  <path class="line" d="M490 85 H548"/>
+  <path class="line" d="M390 130 V208"/>
+  <path class="line" d="M650 210 V132"/>
+  <text x="678" y="175" class="small">starts</text>
+  <path class="line" d="M750 75 H808"/>
+  <path class="line" d="M750 105 H780 V255 H808"/>
+</svg>

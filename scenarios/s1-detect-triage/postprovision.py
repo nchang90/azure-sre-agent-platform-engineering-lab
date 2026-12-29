@@ -12,6 +12,10 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from global_instructions import merge as merge_global_instructions  # noqa: E402
+
+GLOBAL_INSTRUCTIONS_PATH = "/api/v2/agent/customInstructions"
 READ_TOOLS = {
     "RunAzCliReadCommands", "QueryAppInsightsUsingAppId",
     "QueryLogAnalyticsByWorkspaceId", "SearchMemory",
@@ -129,7 +133,9 @@ class AgentClient:
         self.opener = build_opener(NoRedirect())
 
     def request(self, method, kind, body):
-        path = f"/api/v2/extendedAgent/{kind}/{quote(body['name'], safe='')}"
+        return self.send(method, f"/api/v2/extendedAgent/{kind}/{quote(body['name'], safe='')}", body)
+
+    def send(self, method, path, body=None):
         data = json.dumps(body).encode() if method == "PUT" else None
         request = Request(self.endpoint + path, data=data, method=method, headers={
             "Authorization": f"Bearer {self.token}", "Content-Type": "application/json",
@@ -144,6 +150,20 @@ class AgentClient:
                 json.load(error)
                 return None
             raise RuntimeError(f"SRE Agent {method} {path} failed with HTTP {error.code}.") from error
+
+
+def apply_global_instructions(client):
+    """Add the lab's source-control rules, keeping any text an operator wrote."""
+    merged = merge_global_instructions(client.send("GET", GLOBAL_INSTRUCTIONS_PATH))
+    if merged is None:
+        return
+    client.send("PUT", GLOBAL_INSTRUCTIONS_PATH, {"instructions": merged})
+    for attempt in range(5):
+        if merge_global_instructions(client.send("GET", GLOBAL_INSTRUCTIONS_PATH)) is None:
+            return
+        if attempt < 4:
+            time.sleep(2)
+    raise ValueError("Global instructions were not saved correctly.")
 
 
 def reconcile(client, resources):
@@ -198,7 +218,9 @@ def main():
     token = azure("account", "get-access-token", "--resource", "https://azuresre.dev", "--query", "accessToken", "-o", "tsv")
     if not token:
         raise ValueError("Could not obtain an SRE Agent access token.")
-    reconcile(AgentClient(endpoint, token), desired_resources(resource_group))
+    client = AgentClient(endpoint, token)
+    apply_global_instructions(client)
+    reconcile(client, desired_resources(resource_group))
 
 
 if __name__ == "__main__":

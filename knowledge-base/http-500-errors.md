@@ -5,20 +5,19 @@ Follow the flow: **detect → investigate → correlate → diagnose → remedia
 
 ## Architecture and incident shape
 
-`User → Nordic Integration Summit website (served by orders-api) → Azure App Service orders-api → Foundry Agent / Azure SQL / external dependency → Application Insights (+ Log Analytics)`
+`User → Outdoor Store website (served by orders-api) → Azure App Service orders-api → Foundry Agent / Azure SQL / external dependency → Application Insights (+ Log Analytics)`
 
-Expected symptom pattern (App Service conference path):
-- `CHAOS_MODE=crash` and `CHAOS_ENABLED=true` take the worker down: it still
-  starts, but every route returns HTTP 503
-- the website (`/`), `/api/info`, `/health` and `/api/orders` all return 503
+Expected symptom pattern (App Service path):
+- `POST /api/orders` returns HTTP 500 while the website (`/`), `/api/info` and
+  `/health` stay available
 - the App Service platform `Http5xx` metric alert fires when enough requests receive 5xx
-- app-setting history and the worker's `CHAOS:` critical log lines identify the change
+- different causes can produce this same symptom; compare app settings with the
+  deployed baseline and read the application logs before choosing a cause
 
-`orders-api` serves the Nordic Integration Summit website at `/` from the same App Service;
+`orders-api` serves the Outdoor Store website at `/` from the same App Service;
 service metadata is at `/api/info`.
-Application Insights records each 503 request and its `CHAOS` trace, so request
-telemetry, App Service platform metrics and app logs all show the outage. Other
-S2 variants can fail only `/api/orders` and leave the root and `/health` available.
+Request telemetry, application logs and App Service platform metrics all show the
+failure.
 
 Container Apps variant usually shows the same `/api/orders` failure pattern, but correlation evidence comes from revision/deployment events and Container Apps runtime logs.
 
@@ -30,7 +29,7 @@ Container Apps variant usually shows the same `/api/orders` failure pattern, but
 ## 2) Investigate
 
 - Check endpoint health and blast radius:
-  - root request and backend action statuses (both return 503 during the chaos outage)
+  - root request and backend action statuses
   - `GET /health`
   - `POST /api/orders`
 - Review telemetry in App Insights:
@@ -63,13 +62,10 @@ Prioritize these regression variants:
 3. Restart the app only for transient runtime faults.
 4. Apply dependency timeout/scale mitigations only when backed by telemetry.
 
-For rg-sre-lab-sbox/orders-api-* only, if the App Service has
-`CHAOS_MODE=crash` and `CHAOS_ENABLED=true`, set **only**
-`CHAOS_ENABLED=false` on that App Service. The S2 approval hook permits this
-specific reversal without approval; other configuration writes and explicit
-restarts remain gated. Terraform always deploys `CHAOS_ENABLED=false`, so no
-Terraform or workflow change is needed afterwards. Do not use this exception
-for a real production app.
+For S2 on App Service, the agent may only restore one app setting to its deployed
+baseline (`infra/terraform/components/webapps.tf`), after evidence confirms that
+the setting caused the failure. A hook denies every other Azure CLI write,
+including restarts; escalate those to a human with the evidence.
 
 If action mode is **Review**, request approval before write actions.
 
