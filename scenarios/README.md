@@ -1,6 +1,6 @@
 # Scenarios
 
-- [S1 Agent Onboarding](./s1-detect-triage/)
+- [S1 Intelligent triage and scheduled automation](./s1-detect-triage/)
 - [S2 AI Web App Production Incident (Autonomous Remediation)](./s2-autonomous-remediation/)
 - [S3 Incident Root Cause Investigation](./s3-incident-root-cause-investigation/)
 - [S4 Alert Response and Incident Operations](./s4-alert-response-incident-operations/)
@@ -8,7 +8,7 @@
 
 ## Scenario steps and tfvars guidance
 
-Any scenario can use any file in `infra/terraform/environments/*.tfvars`, or a new custom tfvars file you create, as long as it enables the scenario's required toggles. A matching backend file must exist at `infra/terraform/backend/<environment>.backend.tfvars`, then run `bash scripts/apply-extras.sh <environment>`.
+Terraform-based scenarios can use any file in `infra/terraform/environments/*.tfvars`, or a new custom tfvars file you create, as long as it enables the scenario's required toggles. A matching backend file must exist at `infra/terraform/backend/<environment>.backend.tfvars`, then run `bash scripts/apply-extras.sh <environment>`. S1 uses azd and Bicep.
 
 `apply-extras.sh` reads the selected tfvars file and registers the matching recipe catalog:
 - All environments upload every `.github/skills/*/SKILL.md` skill.
@@ -20,7 +20,7 @@ Any scenario can use any file in `infra/terraform/environments/*.tfvars`, or a n
 
 | Scenario | Recommended tfvars | Required apply-extras step | Optional step |
 |---|---|---|---|
-| S1 Agent onboarding | N/A (uses `azd`/Bicep) | `azd env new s1-demo` then `azd provision` | Inspect resource scope and health in the agent portal |
+| S1 Intelligent triage and scheduled automation | N/A (uses `azd`/Bicep) | `azd provision` configures the agent; connect Log Analytics and verify the guard | Run or wait for the Review-mode daily health check |
 | S2 AI Web App production incident | `environments/sbox.tfvars` | `bash scripts/apply-extras.sh sbox` | Configure GitHub in Azure SRE Agent portal (only if needed) |
 | S3 AKS incident root cause, triggered from ServiceNow | `environments/demo.tfvars` (or any tfvars with `scenario = "s3"`) | `bash scripts/apply-extras.sh <environment>` | `bash scripts/servicenow-incident.sh demo` to open the incident that starts the investigation |
 | S4 Alert response and incident operations | Any tfvars with `scenario = "s4"` and monitoring connectors | `bash scripts/apply-extras.sh <environment>` | Configure GitHub or ITSM connectors when creating follow-up records |

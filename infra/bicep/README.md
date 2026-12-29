@@ -1,7 +1,7 @@
 # S1 — Base Azure Infrastructure (Bicep + azd)
 
-S1 is the **foundation layer**: pure Azure infrastructure, deployed with Bicep via
-`azd`. Zero application logic, zero AKS, zero Terraform. It stands up the resources
+S1 is the **foundation layer**: Azure infrastructure deployed with Bicep via
+`azd`, followed by an agent configuration hook. Zero application logic, AKS or Terraform. It stands up the resources
 everything else builds on and emits outputs the Terraform layer
 ([`../terraform/`](../terraform/)) consumes.
 
@@ -55,9 +55,13 @@ azd env set AGENT_ACCESS_LEVEL Low          # Low | High
 azd env set AGENT_ACTION_MODE Review        # Review | Automatic
 azd env set SRE_ENABLE_VNET true            # VNet-integrate the agent + subnet-locked Key Vault (free)
 
-# 4. Provision (infra only — no services to deploy)
+# 4. Provision and configure the agent (no application services)
 azd provision
 ```
+
+The post-provision hook requires Python 3 and PyYAML and creates the S1 health
+task paused. Follow the [S1 lab](../../scenarios/s1-detect-triage/README.md)
+to verify the guard before enabling it.
 
 `azd down --purge` deletes the resource group and purges the soft-deleted Key Vault.
 

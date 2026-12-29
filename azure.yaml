@@ -1,8 +1,7 @@
 # azd manifest for S1 — the base Azure infrastructure stack.
 #
-# S1 is infrastructure-only (zero application logic, no AKS, no Terraform). It
-# stands up the foundational resources the rest of the platform builds on and
-# emits outputs that the Terraform layer (infra/terraform/) consumes.
+# S1 deploys the foundation with Bicep and configures the agent after provision.
+# It does not deploy an application, AKS, or Terraform resources.
 #
 # Usage:
 #   azd env new s1-demo            # create an azd environment
@@ -17,3 +16,10 @@ infra:
   provider: bicep
   path: infra/bicep
   module: main
+hooks:
+  preprovision:
+    shell: sh
+    run: python3 -c "import yaml"
+  postprovision:
+    shell: sh
+    run: python3 scripts/s1-postprovision.py

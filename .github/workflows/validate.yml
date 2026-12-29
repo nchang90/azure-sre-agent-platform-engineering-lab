@@ -50,3 +50,12 @@ jobs:
             scenarios/**/*.md
           config_file: .markdownlint.yml
         continue-on-error: true
+
+  s1-postprovision:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test S1 post-provision
+        run: |
+          python3 -m pip install pyyaml
+          python3 scripts/tests/test-s1-postprovision.py
