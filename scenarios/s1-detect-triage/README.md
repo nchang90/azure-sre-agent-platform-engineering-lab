@@ -1,43 +1,28 @@
-# S1 — SRE Agent onboarding and investigation
+# S1 — Intelligent triage and scheduled automation
 
-Act as a platform engineer onboarding Azure SRE Agent. Deploy a lab foundation,
-inspect its resources and permissions, and ask the agent to investigate its
-available health information without making changes.
+Zavatech's platform team is onboarding Azure SRE Agent. Deploy a lab
+foundation, connect telemetry, and schedule a read-only health review.
 
-**Time:** approximately 15 minutes, plus deployment.
+**Time:** 45–60 minutes, plus deployment and the first task run.
 
-## What this lab deploys
+## Before you begin
 
-- An SRE Agent and managed identity, with **Low** access and **Review** mode.
-- A Log Analytics workspace, Application Insights and a Container Apps
-  **environment**.
-- By default, an agent subnet and a Key Vault restricted to that subnet.
+- Use an isolated Azure subscription. You need permissions to deploy
+  resources, create role assignments, and administer the agent.
+- Install [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli),
+  [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd),
+  Python 3.9+ and PyYAML (`python3 -m pip install pyyaml`).
+- Review `adminPrincipalIds` in
+  [main.parameters.json](../../infra/bicep/main.parameters.json).
+- Resources and scheduled agent runs incur charges.
 
-This is an infrastructure-only lab: it does **not** deploy an application,
-inject 5xx errors, create incidents or submit pull requests. Continue to
-[S2](../s2-autonomous-remediation/README.md) or
-[S4](../s4-alert-response-incident-operations/README.md) for an application
-incident.
+This lab deploys an agent in **Low** access and **Review** mode, monitoring
+resources, a Container Apps environment, and by default a subnet and Key Vault.
+It does not deploy an application, inject failures or create incidents.
 
-## Prerequisites
+## 1. Deploy and explore
 
-- [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) and
-  [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd).
-- An isolated Azure subscription/environment and permission to deploy
-  resources and create role assignments. Verify the selected subscription
-  before provisioning.
-- Review the `adminPrincipalIds` in
-  [main.parameters.json](../../infra/bicep/main.parameters.json) and replace or
-  remove any principals that should not receive administrator access in your
-  tenant.
-
-Resources and the agent incur charges while deployed. This lab uses the
-repository's [azd configuration](../../azure.yaml), not the Terraform
-deployment workflow.
-
-## 1. Deploy the foundation
-
-From the repository root, sign in and create a unique lab environment:
+From the repository root, sign in and provision the foundation:
 
 ```bash
 az login
@@ -50,84 +35,99 @@ azd env set AGENT_ACTION_MODE Review
 azd provision
 ```
 
-Select the intended subscription when prompted. The checked-in Bicep parameter
-file specifies `uksouth`; confirm that the resources and preview agent are
-available there for your subscription before deploying.
-
-After provisioning, find the lab resource group and agent:
+Select the intended subscription and confirm the preview agent is available in
+`uksouth`. Find your resource group and agent:
 
 ```bash
 azd env get-value AZURE_RESOURCE_GROUP
 azd env get-value SRE_AGENT_NAME
 ```
 
-**Check:** Provisioning succeeded and both values are present.
-
-## 2. Explore the agent
-
-Open [Azure SRE Agent](https://sre.azure.com), select the deployed agent and
-review its resource scope, identity and action settings. Confirm it is in
-**Review** mode; the lab does not require autonomous actions.
-
-Ask:
+Open [Azure SRE Agent](https://sre.azure.com), select the agent and confirm
+**Review** mode. Ask it:
 
 ```text
-Describe the resources in this lab's resource group and the agent's scope.
-Which telemetry sources are available? State any missing access or data.
-Do not make changes.
+Describe the resources in this lab's resource group, your scope and available
+telemetry. State what is missing. Do not make changes.
 ```
 
-Compare the response with the Azure portal. Application Insights is
-configured for the agent's logs; do not assume an application or additional
-log connector has been deployed.
+**Check:** Compare its answer with the Azure portal. Application Insights
+captures agent logs; it does not mean an application is deployed.
 
-**Check:** You can identify the agent, monitoring resources and Container
-Apps environment, and explain which information was unavailable.
+## Scenario
 
-## 3. Investigate health
+Zavatech's platform team wants a daily, read-only view of resource health.
+You'll connect Log Analytics and configure an SRE Agent investigator with a
+scheduled review, while treating missing telemetry as unknown—not healthy.
 
-In the agent chat, ask:
+## 2. Connect telemetry and investigate
+
+In the agent portal, open **Build + setup > Extensions > Connectors**. Add a
+**Log Analytics Workspace** connector for the S1 workspace and user-assigned
+managed identity; enable read/query operations only. The identity has
+Monitoring Reader and Log Analytics Reader on the lab resource group. The
+connector wizard may require role-assignment permissions.
+
+```bash
+azd env get-value SRE_LOG_ANALYTICS_WORKSPACE_ID
+azd env get-value SRE_MANAGED_IDENTITY_ID
+```
+
+Confirm the connector is connected and query the workspace. In agent chat, ask:
 
 ```text
-Review the available health and monitoring information for this lab's
-resource group. Summarize evidence, timestamps, unknowns and sensible next
-checks. Do not change any resources or invent incidents.
+Review the available health and monitoring information for this resource
+group. Cite evidence and timestamps, identify unknowns, and suggest next
+checks. Do not change resources or invent incidents.
 ```
 
-Review the evidence and any requested data access. Fresh resources may have
-little telemetry. An empty result or unavailable query is not proof of
-health; check the cited resources in the portal.
+**Check:** Compare the evidence with Azure Monitor. Empty or unavailable
+telemetry does not prove that resources are healthy.
 
-**Check:** The agent distinguishes observed evidence from missing data.
+## 3. Configure the daily review
+
+Use a dedicated S1 agent: the write guard applies agent-wide. Stop other
+data-plane writers. The `azd provision` post-provision hook configures the
+guard, skill, investigator and a **paused** task. To retry after resolving an
+error, run:
+
+```bash
+python3 scripts/s1-postprovision.py
+```
+
+The hook checks the selected subscription and requires Low access and Review
+mode. It refuses to overwrite different existing objects. If an earlier
+Terraform state owns them, stop that writer and reconcile its ownership
+before using this hook.
+
+In **Build + setup > Hooks**, confirm `s1-deny-azure-cli-writes` uses
+`PreToolUse`, matcher `^RunAzCliWriteCommands$` and fallback **Block**. Confirm
+`s1-health-investigator` and its `investigate-azure-alerts` skill use only
+approved read tools and have no unexpected handoffs. This hook blocks that
+Azure CLI write tool only; it is not a guard for other tools or direct Azure
+access. Inspecting its configuration does not prove it runs.
+
+In **Automation > Scheduled tasks**, open `s1-daily-health-check`. Confirm the
+investigator, resource-group scope, Review mode and **08:00 UTC** schedule. Run
+it now if available, or enable it after verification and wait for the next run.
+Inspect the result for evidence,
+timestamps and missing data.
+
+**Check:** The review distinguishes observations from unknowns. This is a
+scheduled health review, not an alert-triggered incident investigation.
+Pause the task in the portal if a guard or verification fails.
 
 ## 4. Review the network boundary
 
-If VNet integration is enabled, find the lab Key Vault:
-
-```bash
-azd env get-value SRE_KEY_VAULT_NAME
-```
-
-Ask the agent to explain its network access configuration and the managed
-identity's role. Compare the answer with the Key Vault's networking and access
-settings in the Azure portal. Do not request or disclose secret values.
-If access or configuration cannot be verified, record it as unknown.
-
-**Check:** You can explain the subnet restriction and the difference between
-network access and identity permissions.
+Find the Key Vault with `azd env get-value SRE_KEY_VAULT_NAME`. Ask the agent
+to explain its network access and identity, then compare its answer with the
+portal. Do not disclose secret values; record unverifiable details as unknown.
 
 ## Clean up
 
-When finished, verify the selected `azd` environment and subscription contain
-only lab resources. With approval, remove them:
-
-```bash
-azd down --purge
-```
-
-Purging permanently removes eligible soft-deleted resources. Confirm the
-cleanup scope before proceeding, then verify the resource group and any
-remaining billable resources or out-of-band role assignments.
+Pause the scheduled task. Confirm the selected azd environment and subscription contain only lab
+resources. With approval, run `azd down --purge`; purge permanently removes
+eligible soft-deleted resources. Check for remaining billable resources.
 
 ## Next labs
 

@@ -1,0 +1,13 @@
+metadata:
+  name: s1-daily-health-check
+spec:
+  description: Read-only daily review of the S1 foundation.
+  schedule: 0 8 * * *
+  prompt: >-
+    Review Azure Monitor resource health and available Log Analytics data for
+    resource group {resource_group} over the last 24 hours. Give timestamps,
+    sources and evidence for findings. Separate unknowns, inaccessible sources
+    and missing data from observed healthy resources. Recommend next checks.
+    Do not change resources, create incidents, or claim an empty result proves
+    health.
+  handlingAgent: s1-health-investigator

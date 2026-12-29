@@ -1,0 +1,18 @@
+metadata:
+  name: s1-deny-azure-cli-writes
+spec:
+  eventType: PreToolUse
+  activationMode: always
+  description: Block the Azure CLI write tool in the read-only S1 lab.
+  hook:
+    type: command
+    matcher: ^RunAzCliWriteCommands$
+    failMode: Block
+    script: |
+      #!/usr/bin/env python3
+      import json
+      print(json.dumps({
+          "ok": False,
+          "reason": "Azure CLI writes are blocked in the S1 lab.",
+          "hookSpecificOutput": {"permissionDecision": "deny"}
+      }))

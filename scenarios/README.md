@@ -1,6 +1,8 @@
 # Scenarios
 
-- [S1 Agent Onboarding](./s1-detect-triage/)
+S1 uses azd and Bicep; the Terraform guidance below applies to Terraform-based scenarios.
+
+- [S1 Intelligent triage and scheduled automation](./s1-detect-triage/)
 - [S2 AI Web App Production Incident (Autonomous Remediation)](./s2-autonomous-remediation/)
 - [S3 Incident Root Cause Investigation](./s3-incident-root-cause-investigation/)
 - [S4 Alert Response and Incident Operations](./s4-alert-response-incident-operations/)
