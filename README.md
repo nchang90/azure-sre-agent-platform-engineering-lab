@@ -8,7 +8,7 @@ Hands-on Azure SRE Agent lab with six progressive incident scenarios.
 
 | Scenario | Purpose |
 |---|---|
-| [S1 - Agent onboarding](scenarios/s1-detect-triage/README.md) | Deploy the foundation and explore agent scope, monitoring and network access in review mode. |
+| [S1 - Intelligent triage and scheduled automation](scenarios/s1-detect-triage/README.md) | Deploy the foundation, connect telemetry and schedule a governed, read-only health review. |
 | [S2 - AI Web App incident remediation](scenarios/s2-autonomous-remediation/README.md) | **`orders-api` on Azure App Service.** A Web App backend regression is causing `/api/orders` failures. Azure Monitor and Application Insights drive recovery. |
 | [S3 - Platform Operations](scenarios/s3-incident-root-cause-investigation/README.md) | Guided AKS routing investigation with ServiceNow, recovery verification, a cost review, and a live health report. |
 | [S4 - Alert response & incident ops](scenarios/s4-alert-response-incident-operations/README.md) | Validate monitoring, alert routing, telemetry and escalation; optionally triage a GitHub issue using a connector trigger. |
