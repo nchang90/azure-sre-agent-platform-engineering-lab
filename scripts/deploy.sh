@@ -160,8 +160,8 @@ if [[ "$MODE" == "infrastructure" ]]; then
   exit
 fi
 
-TF_OUT="$(terraform -chdir=infra/terraform/components output -json)"
 data_plane_catalog check
+TF_OUT="$(terraform -chdir=infra/terraform/components output -json)"
 RUNTIME_STACK_OVERRIDE="$(read_tf runtime_stack)" bash "$SCRIPT_DIR/apply-extras.sh" "$ENVIRONMENT"
 deploy_aks_workload
 build_and_update_images
