@@ -16,6 +16,13 @@ resource "azurerm_monitor_action_group" "sre_lab" {
   }
 }
 
+# Newly created Log Analytics workspaces can take a moment to become resolvable
+# by Azure Monitor, which otherwise fails alert creation with "workspace could not be found".
+resource "time_sleep" "law_propagation" {
+  create_duration = "60s"
+  depends_on      = [azurerm_log_analytics_workspace.law]
+}
+
 resource "azurerm_monitor_scheduled_query_rules_alert_v2" "orders_api_health" {
   count               = local.apps_enabled ? 1 : 0
   name                = "alert-orders-api-health"
@@ -23,7 +30,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "orders_api_health" {
   resource_group_name = azurerm_resource_group.agent.name
   tags                = var.tags
   depends_on = [
-    azurerm_log_analytics_workspace.law,
+    time_sleep.law_propagation,
   ]
 
   description             = "Orders API: /health endpoint unhealthy or missing in the last 5 minutes."
@@ -64,7 +71,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "orders_api_errors" {
   resource_group_name = azurerm_resource_group.agent.name
   tags                = var.tags
   depends_on = [
-    azurerm_log_analytics_workspace.law,
+    time_sleep.law_propagation,
     azurerm_monitor_scheduled_query_rules_alert_v2.orders_api_health,
   ]
 
