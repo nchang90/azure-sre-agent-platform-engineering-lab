@@ -151,7 +151,6 @@ class WorkflowSafetyTests(unittest.TestCase):
     def test_catalog_downloads_use_producer_attempt(self):
         for workflow, producer, consumer in (
             ("deploy.yml", "deploy", "data_plane_apply"),
-            ("destroy.yml", "plan", "destroy"),
         ):
             with self.subTest(workflow=workflow):
                 source = self.job(workflow, producer)
@@ -163,6 +162,24 @@ class WorkflowSafetyTests(unittest.TestCase):
                     f"name: ${{{{ needs.{producer}.outputs.catalog_artifact_name }}}}",
                     destination,
                 )
+
+    def test_destroy_only_applies_approved_infrastructure_plan(self):
+        source = (ROOT / ".github" / "workflows" / "destroy.yml").read_text()
+        plan = self.job("destroy.yml", "plan")
+        approval = self.job("destroy.yml", "approve_destroy")
+        destroy = self.job("destroy.yml", "destroy")
+        self.assertNotRegex(source, r"catalog|data-plane|destroy-catalog")
+        self.assertIn("Validate confirmation input", plan)
+        self.assertIn("Destroy not confirmed. Exiting.", plan)
+        self.assertIn("plan -destroy -refresh=false -out=tfdestroy", plan)
+        output = re.search(r"(?m)^      artifact_name: (.+)$", plan)
+        self.assertIsNotNone(output)
+        self.assertIn(f"name: {output.group(1)}", plan)
+        self.assertIn("needs: plan", approval)
+        self.assertIn("needs: [plan, approve_destroy]", destroy)
+        self.assertIn("name: ${{ needs.plan.outputs.artifact_name }}", destroy)
+        self.assertIn("init -lockfile=readonly", destroy)
+        self.assertIn("terraform -chdir=infra/terraform/components apply tfdestroy", destroy)
 
 
 if __name__ == "__main__":

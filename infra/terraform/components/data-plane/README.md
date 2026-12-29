@@ -77,13 +77,12 @@ specify the environment. If subagents were separately managed by Terraform,
 reconcile their ownership before allowing the script to manage them.
 
 Stop older scripts and other writers from changing Terraform-managed resources.
-The destroy workflow plans the catalog and infrastructure separately. Review
-both artifacts and approve the `terraform-apply` environment; it applies the
-catalog destroy first and checks that its state is empty before destroying
-infrastructure. Configure environment protection to require approval, including
-for scheduled runs. Unexpected catalog resources and nonempty legacy state
-block both stages. Other independently managed states must be reconciled
-separately before destroying their agent.
+The destroy workflow plans and destroys infrastructure only. Review the
+infrastructure plan and approve the `terraform-apply` environment; deleting
+the agent removes its catalog and other data-plane resources without separate
+data-plane API calls. Configure environment protection to require approval,
+including for scheduled runs. Reconcile independently managed data-plane
+states after teardown before reusing them for a new agent.
 
 ## S1 and provider limitations
 
