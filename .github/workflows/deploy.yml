@@ -80,22 +80,12 @@ jobs:
       - name: Terraform plan
         run: terraform -chdir=infra/terraform/components plan -out=tfplan -var-file=../environments/${{ env.ENVIRONMENT }}.tfvars -var="runtime=${RUNTIME}"
 
-      - name: Encrypt Terraform plan
-        env:
-          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
-        run: |
-          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
-            --symmetric --cipher-algo AES256 \
-            --output infra/terraform/components/tfplan.gpg infra/terraform/components/tfplan \
-            3<<<"$TF_PLAN_ENCRYPTION_KEY"
-
-      - name: Upload encrypted plan
+      - name: Upload Terraform plan
         uses: actions/upload-artifact@v4
         with:
           name: terraform-plan-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            infra/terraform/components/tfplan.gpg
+            infra/terraform/components/tfplan
             infra/terraform/components/.terraform.lock.hcl
           include-hidden-files: true
           if-no-files-found: error
@@ -124,7 +114,7 @@ jobs:
           terraform_version: 1.15.7
           terraform_wrapper: false
 
-      - name: Download encrypted plan
+      - name: Download Terraform plan
         uses: actions/download-artifact@v4
         with:
           name: ${{ needs.plan.outputs.artifact_name }}
@@ -133,33 +123,15 @@ jobs:
       - name: Terraform init
         run: terraform -chdir=infra/terraform/components init -lockfile=readonly -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
 
-      - name: Decrypt Terraform plan
-        env:
-          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
-        run: |
-          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
-            --decrypt --output infra/terraform/components/tfplan infra/terraform/components/tfplan.gpg \
-            3<<<"$TF_PLAN_ENCRYPTION_KEY"
-
       - name: Deploy infrastructure
         run: bash scripts/deploy.sh --infrastructure-only "$ENVIRONMENT" tfplan
 
       - name: Plan data-plane catalog
         run: bash scripts/deploy.sh --data-plane-plan "$ENVIRONMENT"
-      - name: Encrypt data-plane plan
-        env:
-          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
-        run: |
-          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
-            --symmetric --cipher-algo AES256 \
-            --output infra/terraform/components/data-plane/catalog.tfplan.gpg \
-            infra/terraform/components/data-plane/catalog.tfplan 3<<<"$TF_PLAN_ENCRYPTION_KEY"
       - uses: actions/upload-artifact@v4
         with:
           name: data-plane-plan-${{ github.run_id }}-${{ github.run_attempt }}
-          path: infra/terraform/components/data-plane/catalog.tfplan.gpg
+          path: infra/terraform/components/data-plane/catalog.tfplan
           if-no-files-found: error
           retention-days: 7
 
@@ -194,13 +166,6 @@ jobs:
             -backend-config="../../backend/${ENVIRONMENT}.backend.tfvars" \
             -backend-config="key=${ENVIRONMENT}_sreagent_catalog.tfstate"
       - name: Apply approved data-plane plan
-        env:
-          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
-        run: |
-          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
-            --decrypt --output infra/terraform/components/data-plane/catalog.tfplan \
-            infra/terraform/components/data-plane/catalog.tfplan.gpg 3<<<"$TF_PLAN_ENCRYPTION_KEY"
-          terraform -chdir=infra/terraform/components/data-plane apply -input=false catalog.tfplan
+        run: terraform -chdir=infra/terraform/components/data-plane apply -input=false catalog.tfplan
       - name: Complete deployment
         run: bash scripts/deploy.sh --finish "$ENVIRONMENT"

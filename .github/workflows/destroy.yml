@@ -83,22 +83,12 @@ jobs:
       - name: Terraform destroy plan
         run: terraform -chdir=infra/terraform/components plan -destroy -refresh=false -out=tfdestroy -var-file=../environments/${{ env.ENVIRONMENT }}.tfvars
 
-      - name: Encrypt Terraform plan
-        env:
-          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
-        run: |
-          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
-            --symmetric --cipher-algo AES256 \
-            --output infra/terraform/components/tfdestroy.gpg infra/terraform/components/tfdestroy \
-            3<<<"$TF_PLAN_ENCRYPTION_KEY"
-
-      - name: Upload encrypted plan
+      - name: Upload Terraform plan
         uses: actions/upload-artifact@v4
         with:
           name: terraform-destroy-plan-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            infra/terraform/components/tfdestroy.gpg
+            infra/terraform/components/tfdestroy
             infra/terraform/components/.terraform.lock.hcl
           include-hidden-files: true
           if-no-files-found: error
@@ -125,7 +115,7 @@ jobs:
           terraform_version: 1.15.7
           terraform_wrapper: false
 
-      - name: Download encrypted plan
+      - name: Download Terraform plan
         uses: actions/download-artifact@v4
         with:
           name: ${{ needs.plan.outputs.artifact_name }}
@@ -135,15 +125,6 @@ jobs:
         run: terraform -chdir=infra/terraform/components init -lockfile=readonly -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
 
       - *protect_data_plane_state
-
-      - name: Decrypt Terraform plan
-        env:
-          TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
-        run: |
-          test -n "$TF_PLAN_ENCRYPTION_KEY" || { echo "Missing TF_PLAN_ENCRYPTION_KEY secret" >&2; exit 1; }
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
-            --decrypt --output infra/terraform/components/tfdestroy infra/terraform/components/tfdestroy.gpg \
-            3<<<"$TF_PLAN_ENCRYPTION_KEY"
 
       - name: Apply destroy plan
         run: terraform -chdir=infra/terraform/components apply tfdestroy

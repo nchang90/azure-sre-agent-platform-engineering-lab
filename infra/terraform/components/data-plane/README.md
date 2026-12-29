@@ -50,9 +50,12 @@ profile. `scripts/catalog.sh` remains in use for script-managed resources.
    to avoid duplicates. Imported knowledge files re-upload on first apply.
 4. Configure required reviewers on the GitHub `terraform-apply` environment.
 5. Run **Deploy SRE Agent Lab**. After infrastructure apply, the same workflow
-   creates an encrypted data-plane plan and waits for separate approval before
+   creates a data-plane plan artifact and waits for separate approval before
    applying it and finishing deployment. Inspect the plan for unexpected
    changes or deletions. A plan-only run covers infrastructure only.
+
+   Saved Terraform plans can contain sensitive values. Restrict access to
+   workflow artifacts; these plans are uploaded without additional encryption.
 
 For local deployment, run `scripts/deploy.sh --infrastructure-only ENVIRONMENT`
 with a reviewed infrastructure plan, then `scripts/deploy.sh --data-plane-plan
