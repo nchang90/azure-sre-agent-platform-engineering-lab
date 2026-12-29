@@ -1,0 +1,72 @@
+# Deterministic S2 guard: denies every Azure CLI write except restoring
+# one App Service setting to the value Terraform deploys (webapps.tf). Keep the
+# two in step. The denial text must not reveal the setting or the value.
+# A pass returns only ok=true. It never returns permissionDecision "allow",
+# which would bypass tool access policies.
+metadata:
+  name: s2-allow-only-baseline-restore
+spec:
+  eventType: PreToolUse
+  activationMode: always
+  description: Allow only an approved baseline restore on the S2 lab App Service.
+  hook:
+    type: command
+    matcher: ^RunAzCliWriteCommands$
+    timeout: 30
+    failMode: Block
+    script: |
+      #!/usr/bin/env python3
+      import json
+      import re
+      import shlex
+      import sys
+
+      PREFIX = ["az", "webapp", "config", "appsettings", "set"]
+      ALIASES = {"-g": "--resource-group", "-n": "--name", "-o": "--output"}
+      REQUIRED = {
+          "--resource-group": r"rg-sre-lab-sbox",
+          "--name": r"orders-api-[a-z0-9-]+",
+          "--settings": r"Orders__PriceListDate=2026-01-01",
+      }
+      OPTIONAL = {
+          "--subscription": r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+          "--output": r"json|jsonc|none|table|tsv|yaml",
+      }
+
+
+      def is_baseline_restore(command):
+          if not isinstance(command, str) or re.search(r"[;&|<>$`\\\r\n]", command):
+              return False
+          tokens = shlex.split(command)
+          args = tokens[len(PREFIX):]
+          if tokens[:len(PREFIX)] != PREFIX or len(args) % 2:
+              return False
+          options = {}
+          for flag, value in zip(args[::2], args[1::2]):
+              flag = ALIASES.get(flag, flag)
+              pattern = REQUIRED.get(flag) or OPTIONAL.get(flag)
+              if not pattern or flag in options or not re.fullmatch(pattern, value):
+                  return False
+              options[flag] = value
+          return set(REQUIRED) <= set(options)
+
+
+      try:
+          allowed = is_baseline_restore(json.load(sys.stdin)["tool_input"]["command"])
+      except Exception:
+          allowed = False
+
+      if allowed:
+          print(json.dumps({"ok": True}))
+      else:
+          print(json.dumps({
+              "ok": False,
+              "reason": (
+                  "Blocked by the S2 guard: this write is outside the agent's permitted "
+                  "actions. The guard accepts only a single az webapp config appsettings "
+                  "set command, with resource group, name and settings arguments, that "
+                  "restores a confirmed regression to its deployed baseline. Do not try "
+                  "variations or another tool. Report the evidence and escalate."
+              ),
+              "hookSpecificOutput": {"permissionDecision": "deny"},
+          }))

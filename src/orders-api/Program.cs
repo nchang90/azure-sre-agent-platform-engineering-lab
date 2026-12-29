@@ -84,7 +84,7 @@ if (chaosOutage)
             context.Response.ContentType = "text/html; charset=utf-8";
             await context.Response.WriteAsync(
                 "<!doctype html><title>Service unavailable</title>" +
-                "<h1>503 Service Unavailable</h1><p>The Nordic Integration Summit site is down. Please try again later.</p>");
+                "<h1>503 Service Unavailable</h1><p>The Outdoor Store website is down. Please try again later.</p>");
             return;
         }
 
@@ -97,7 +97,7 @@ else if (Environment.GetEnvironmentVariable("CHAOS_ENABLED") == "true")
     app.Logger.LogWarning("CHAOS MONKEY ENABLED — faults will be injected into requests");
 }
 
-// The Nordic Integration Summit website (wwwroot) sits behind the chaos middleware above,
+// The Outdoor Store website (wwwroot) sits behind the chaos middleware above,
 // so it goes down together with the API.
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -143,6 +143,22 @@ app.MapPost("/api/orders", (OrderRequest request, IConfiguration config, ILogger
     {
         logger.LogWarning("Rejected order for customer {CustomerId}: quantity {Quantity} is invalid", request.CustomerId, request.Quantity);
         return Results.BadRequest(new { error = "Quantity must be greater than zero" });
+    }
+
+    // Unset everywhere except S2, so other scenarios always have an active price list.
+    var priceListDate = config.GetValue<DateOnly?>("Orders:PriceListDate");
+    var today = DateOnly.FromDateTime(DateTime.UtcNow);
+    if (priceListDate > today)
+    {
+        logger.LogError(
+            "Could not price sku {Sku} for customer {CustomerId}: no price list is effective on {Today:yyyy-MM-dd}",
+            request.Sku,
+            request.CustomerId,
+            today);
+        return Results.Problem(
+            title: "Order processing failed",
+            detail: "The order could not be priced.",
+            statusCode: StatusCodes.Status500InternalServerError);
     }
 
     var configuredFailureRate = config.GetValue<int?>("Simulation:FailureRatePercent") ?? 0;

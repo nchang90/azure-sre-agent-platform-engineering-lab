@@ -11,11 +11,7 @@ spec:
     prompt: >-
       Require human approval for deployment changes, including Container App
       updates/revisions/traffic, App Service config/slots and workflow re-runs.
-      Exception: if rg-sre-lab-sbox/orders-api-* has CHAOS_MODE=crash and
-      CHAOS_ENABLED=true, allow only az webapp config appsettings set targeting
-      that app with the sole setting CHAOS_ENABLED=false. No other setting,
-      command or resource qualifies. State the command and target when asking
-      for approval.
+      State the command and target when asking for approval.
     matcher: ^(RunAzCliWriteCommands|deploy_.*|rollback_.*)$
   permissionDecision: allow
   enabled: true

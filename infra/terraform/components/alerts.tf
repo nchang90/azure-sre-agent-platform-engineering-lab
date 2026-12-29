@@ -139,12 +139,12 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "orders_api_5xx" {
   }
 }
 
-resource "azurerm_monitor_metric_alert" "conference_web_5xx" {
+resource "azurerm_monitor_metric_alert" "orders_api_webapp_5xx" {
   count               = local.scenario_value == "s2" && local.webapps_enabled ? 1 : 0
-  name                = "Orders API (conference-web) App Service HTTP 5xx"
+  name                = "Orders API App Service HTTP 5xx"
   resource_group_name = azurerm_resource_group.agent.name
-  scopes              = [azurerm_linux_web_app.conference_web[0].id]
-  description         = "Conference Web App Service: more than five platform HTTP 5xx responses in five minutes, including when the worker is unavailable."
+  scopes              = [azurerm_linux_web_app.orders_api[0].id]
+  description         = "Orders API App Service: more than five platform HTTP 5xx responses in five minutes, including when the worker is unavailable."
   severity            = 1
   frequency           = "PT1M"
   window_size         = "PT5M"
@@ -164,8 +164,8 @@ resource "azurerm_monitor_metric_alert" "conference_web_5xx" {
 }
 
 # Activity-log alerts are always Sev4, so a stopped site (e.g. Chaos Studio stop fault)
-# needs an availability probe to raise a Sev1 incident matched by s2-orders-api-runtime.
-resource "azurerm_application_insights_standard_web_test" "conference_web_health" {
+# needs an availability probe to raise a Sev1 incident matched by s2-orders-api-webapp-down.
+resource "azurerm_application_insights_standard_web_test" "orders_api_webapp_health" {
   count                   = local.scenario_value == "s2" && local.webapps_enabled ? 1 : 0
   name                    = "webtest-orders-api-health"
   resource_group_name     = azurerm_resource_group.agent.name
@@ -181,7 +181,7 @@ resource "azurerm_application_insights_standard_web_test" "conference_web_health
   })
 
   request {
-    url = "https://${azurerm_linux_web_app.conference_web[0].default_hostname}/health"
+    url = "https://${azurerm_linux_web_app.orders_api[0].default_hostname}/health"
   }
 
   validation_rules {
@@ -191,22 +191,22 @@ resource "azurerm_application_insights_standard_web_test" "conference_web_health
   }
 }
 
-resource "azurerm_monitor_metric_alert" "conference_web_down" {
+resource "azurerm_monitor_metric_alert" "orders_api_webapp_down" {
   count               = local.scenario_value == "s2" && local.webapps_enabled ? 1 : 0
   name                = "Orders API App Service down"
   resource_group_name = azurerm_resource_group.agent.name
   scopes = [
-    azurerm_application_insights_standard_web_test.conference_web_health[0].id,
+    azurerm_application_insights_standard_web_test.orders_api_webapp_health[0].id,
     local.effective_ai_id,
   ]
-  description = "Orders API (conference-web App Service) /health availability test failing from 2+ locations, e.g. site stopped or crashed."
+  description = "Orders API App Service /health availability test failing from 2+ locations, e.g. site stopped or crashed."
   severity    = 1
   frequency   = "PT1M"
   window_size = "PT5M"
   tags        = var.tags
 
   application_insights_web_test_location_availability_criteria {
-    web_test_id           = azurerm_application_insights_standard_web_test.conference_web_health[0].id
+    web_test_id           = azurerm_application_insights_standard_web_test.orders_api_webapp_health[0].id
     component_id          = local.effective_ai_id
     failed_location_count = 2
   }
@@ -703,4 +703,19 @@ resource "azurerm_monitor_action_group" "ai_smart_detection" {
     name          = "default"
     email_address = var.email_receiver_address
   }
+}
+
+moved {
+  from = azurerm_monitor_metric_alert.conference_web_5xx
+  to   = azurerm_monitor_metric_alert.orders_api_webapp_5xx
+}
+
+moved {
+  from = azurerm_application_insights_standard_web_test.conference_web_health
+  to   = azurerm_application_insights_standard_web_test.orders_api_webapp_health
+}
+
+moved {
+  from = azurerm_monitor_metric_alert.conference_web_down
+  to   = azurerm_monitor_metric_alert.orders_api_webapp_down
 }

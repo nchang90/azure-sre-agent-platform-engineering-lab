@@ -39,6 +39,7 @@ ALL_TOOL_NAMES=(
 ALL_HOOK_NAMES=(
   deny-prod-deletes
   require-approval-for-restarts
+  s2-allow-only-baseline-restore
   s2-require-approval-for-deployment-changes
 )
 
@@ -165,10 +166,24 @@ configure_catalog_scope() {
       COMMON_PROMPT_NAMES+=(
         s2-orders-api-runtime
       )
-      # S2 runs Autonomous with High access, so deployment writes need a gate.
-      HOOK_NAMES+=(
-        s2-require-approval-for-deployment-changes
-      )
+      if [[ "$SCENARIO:$RUNTIME_STACK" == "s2:webapp" ]]; then
+        # Replaces the default prompt hooks: they match the same write tool, so
+        # an LLM verdict could still stop the one write this guard permits.
+        HOOK_NAMES=(
+          s2-allow-only-baseline-restore
+        )
+        if [[ "$ENABLE_SERVICE_NOW_CONNECTOR" == "false" ]]; then
+          # Known failure runs autonomously; anything else needs approval.
+          RESPONSE_PLAN_NAMES=(
+            s2-orders-api-webapp-5xx
+            s2-orders-api-webapp-down
+          )
+        fi
+      else
+        HOOK_NAMES+=(
+          s2-require-approval-for-deployment-changes
+        )
+      fi
       ;;
     s4:*)
       log "Including S4 alert response incident-operations catalog from scenario=s4."
@@ -199,6 +214,8 @@ configure_catalog_scope() {
   log "Common prompts: ${COMMON_PROMPT_NAMES[*]}"
   log "Hooks: ${HOOK_NAMES[*]}"
 
-  [[ ${#RESPONSE_PLAN_NAMES[@]} -eq 1 ]] \
+  local expected_plans=1
+  [[ "$SCENARIO:$RUNTIME_STACK:$ENABLE_SERVICE_NOW_CONNECTOR" == "s2:webapp:false" ]] && expected_plans=2
+  [[ ${#RESPONSE_PLAN_NAMES[@]} -eq $expected_plans ]] \
     || die "Unexpected response plans for runtime '$RUNTIME_STACK': ${RESPONSE_PLAN_NAMES[*]:-none}"
 }

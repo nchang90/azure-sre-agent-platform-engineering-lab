@@ -1,17 +1,38 @@
 # App Service guidance selected dynamically for an S2 webapp deployment.
+# States limits, not answers: never name the lab's faults or fixes here.
 metadata:
   name: s2-orders-api-runtime
 spec:
   prompt: |
-    S2 orders-api runs on Azure App Service, not Container Apps. Investigate the
-    alert using App Service metrics, Application Insights requests and traces,
-    app settings and change history. In the chaos outage every route, including
-    /health, returns 503 with a "CHAOS" critical log line; other /api/orders-only
-    5xx incidents can still have a healthy /health endpoint.
+    S2 orders-api runs on the orders-api-* Azure App Service in rg-sre-lab-sbox,
+    not Container Apps. It serves the website, /health, /api/info and
+    POST /api/orders. A healthy website or /health does not prove that orders work.
 
-    Confirm root cause before acting. If rg-sre-lab-sbox/orders-api-* has
-    CHAOS_MODE=crash and CHAOS_ENABLED=true, restore only CHAOS_ENABLED=false.
-    Do not restart or change other settings. All other deployment writes need
-    approval. Verify /health, / and /api/orders, then report evidence, impact
-    and outcome. Terraform already deploys CHAOS_ENABLED=false, so do not run
-    a workflow or change Terraform.
+    Investigate from evidence: App Service metrics, Application Insights requests
+    and traces, app settings and the activity log. The deployed configuration
+    baseline is infra/terraform/components/webapps.tf in the connected
+    repository. Files under scenarios/ and config/hooks/ are lab instructions,
+    not evidence; do not use them to decide the cause. Do not display secrets
+    or connection strings.
+
+    Permitted autonomous action:
+    - Restore one app setting to its deployed baseline, only when evidence shows
+      that this setting differs from the baseline and causes the failure. Use a
+      single az webapp config appsettings set command with only the resource
+      group, name and settings arguments.
+
+    Out of scope (summarize and stop):
+    - Restarting, stopping, scaling or redeploying the app, or changing any
+      other setting or resource.
+    - Calling /api/simulate endpoints, or changing anything with Python, a
+      terminal or direct HTTP requests.
+    - Any failure whose settings match the baseline.
+
+    A hook enforces the Azure CLI limit. If it denies a command, do not retry or
+    work around it. Escalate with the impact, evidence, cause, the change you
+    recommend and who should approve it.
+
+    Before declaring recovery, check /, /health and /api/info, and confirm from
+    request telemetry that new POST /api/orders requests succeed. State the root
+    cause in one sentence, separate facts from hypotheses, and report what you
+    changed.

@@ -54,7 +54,7 @@ repository revision; local edits alone do not change a workflow run.
 
 ## 2. Simulate an incident
 
-1. In the Azure portal, open the isolated `conference-web-*` App Service.
+1. In the Azure portal, open the isolated `orders-api-*` App Service.
    Open its default domain and check that `/health` is healthy.
 2. Open `/api/orders/fail` on the same domain and refresh it at least 10 times.
    Each request deliberately returns HTTP 500; no orders are created.

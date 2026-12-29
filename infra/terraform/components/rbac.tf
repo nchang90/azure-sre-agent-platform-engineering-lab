@@ -27,6 +27,34 @@ resource "azurerm_role_assignment" "orders_api_action_contributor" {
   principal_type       = "ServicePrincipal"
 }
 
+# S2 on App Service: the agent may read and update this one app's settings.
+# It cannot restart, stop, deploy to or delete the app.
+resource "azurerm_role_definition" "orders_api_settings_operator" {
+  count       = local.scenario_value == "s2" && local.webapps_enabled && lower(var.access_level) == "high" ? 1 : 0
+  name        = "SRE Lab S2 App Settings Operator ${local.suffix}"
+  scope       = azurerm_resource_group.agent.id
+  description = "Read and update App Service configuration for the S2 lab app."
+
+  permissions {
+    actions = [
+      "Microsoft.Web/sites/read",
+      "Microsoft.Web/sites/config/read",
+      "Microsoft.Web/sites/config/write",
+      "Microsoft.Web/sites/config/list/action",
+    ]
+  }
+
+  assignable_scopes = [azurerm_resource_group.agent.id]
+}
+
+resource "azurerm_role_assignment" "orders_api_settings_operator" {
+  count              = length(azurerm_role_definition.orders_api_settings_operator)
+  scope              = azurerm_linux_web_app.orders_api[0].id
+  role_definition_id = azurerm_role_definition.orders_api_settings_operator[0].role_definition_resource_id
+  principal_id       = local.effective_principal_id
+  principal_type     = "ServicePrincipal"
+}
+
 resource "azurerm_role_assignment" "aks_action_contributor" {
   count                = local.aks_enabled && lower(var.access_level) == "high" ? 1 : 0
   scope                = azurerm_kubernetes_cluster.aks[0].id

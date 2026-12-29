@@ -448,9 +448,61 @@ upload_collection() {
   echo
 }
 
+# Global instructions reach every agent, including built-in ones that never see
+# the common prompts attached to custom agents.
+apply_global_instructions() {
+  local path="/api/v2/agent/customInstructions" body="$TMP_DIR/global-instructions.json" code result
+  step "Applying global instructions..."
+  code="$(api GET "$path")"
+  [[ "$code" == "200" ]] || die "Could not read global instructions; HTTP $code: $(response_summary)"
+  result="$("$PYTHON" "$SCRIPT_DIR/global_instructions.py" "$RESP" "$body")" \
+    || die "Could not prepare global instructions."
+  if [[ "$result" == "changed" ]]; then
+    code="$(put_json_file "$path" "$body")"
+    is_success_http "$code" || die "Could not save global instructions; HTTP $code: $(response_summary)"
+    local attempt
+    for attempt in 1 2 3 4 5; do
+      code="$(api GET "$path")"
+      result="$("$PYTHON" "$SCRIPT_DIR/global_instructions.py" "$RESP" "$body" 2>/dev/null || true)"
+      [[ "$code" == "200" && "$result" == "unchanged" ]] && break
+      [[ "$attempt" -lt 5 ]] || die "Global instructions were not saved correctly (HTTP $code)."
+      sleep 2
+    done
+  fi
+  ok "  Global instructions verified"
+  echo
+}
+
 upload_hooks() {
   step "Uploading hooks..."
   upload_collection "Hook" hook hook_path /api/v2/extendedAgent/hooks HOOK_NAMES
+  if contains s2-allow-only-baseline-restore "${HOOK_NAMES[@]}"; then
+    verify_hook s2-allow-only-baseline-restore
+  fi
+}
+
+# Uploads only warn on failure. An autonomous agent must not be configured
+# without its guard, so read it back and stop if it is missing or different.
+verify_hook() {
+  local name="$1" desired="$TMP_DIR/hook-desired.json" attempt code
+  "$PYTHON" "$SCRIPT_DIR/build-api.py" hook "$(hook_path "$name")" "$desired" >/dev/null \
+    || die "Could not build hook '$name'."
+
+  for attempt in 1 2 3 4 5; do
+    code="$(api GET "/api/v2/extendedAgent/hooks/${name}")"
+    if [[ "$code" == "200" ]] && jq -e --slurpfile want "$desired" '
+      def guard: .properties | [
+        .eventType, .activationMode, .hook.type, .hook.matcher,
+        (.hook.failMode | ascii_downcase), (.hook.script | rtrimstr("\n"))
+      ];
+      .properties.enabled != false and guard == ($want[0] | guard)
+    ' "$RESP" >/dev/null 2>&1; then
+      ok "  Hook verified: $name"
+      return 0
+    fi
+    [[ "$attempt" -eq 5 ]] || sleep 2
+  done
+  die "Hook '$name' is missing or differs from the repository (HTTP $code). Stopping before the autonomous response plan is registered."
 }
 
 # Resolve the repository URL passed to Terraform.
@@ -574,6 +626,7 @@ main() {
   ok "Agent: $AGENT_ENDPOINT"
   log "Prompts, skills, knowledge files and repository are managed by Terraform."
   auth
+  apply_global_instructions
   upload_hooks
   cleanup_out_of_scope "Hook" "/api/v2/extendedAgent/hooks" ALL_HOOK_NAMES HOOK_NAMES
   upload_tools
