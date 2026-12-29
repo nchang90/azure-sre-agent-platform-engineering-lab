@@ -122,8 +122,7 @@ class WorkflowSafetyTests(unittest.TestCase):
 
     def test_approval_gates_are_separate_from_azure_jobs(self):
         for workflow, gate, apply_job, dependencies in (
-            ("deploy.yml", "approve_infrastructure", "deploy", "[plan, approve_infrastructure]"),
-            ("deploy.yml", "approve_catalog", "data_plane_apply", "[deploy, approve_catalog]"),
+            ("deploy.yml", "approve_deployment", "deploy", "[plan, approve_deployment]"),
             ("destroy.yml", "approve_destroy", "destroy", "[plan, approve_destroy]"),
         ):
             with self.subTest(gate=gate):
@@ -135,6 +134,19 @@ class WorkflowSafetyTests(unittest.TestCase):
                 self.assertNotIn("environment: terraform-apply", apply)
                 self.assertIn("azure/login", apply)
                 self.assertIn(f"needs: {dependencies}", apply)
+
+    def test_catalog_apply_follows_single_deployment_approval(self):
+        approval = self.job("deploy.yml", "approve_deployment")
+        deploy = self.job("deploy.yml", "deploy")
+        catalog = self.job("deploy.yml", "data_plane_apply")
+        self.assertIn("needs: plan", approval)
+        self.assertIn("needs: [plan, approve_deployment]", deploy)
+        self.assertIn("needs: deploy", catalog)
+        self.assertNotIn("environment: terraform-apply", catalog)
+        self.assertNotRegex(
+            (ROOT / ".github" / "workflows" / "deploy.yml").read_text(),
+            r"(?m)^  approve_catalog:",
+        )
 
     def test_catalog_downloads_use_producer_attempt(self):
         for workflow, producer, consumer in (

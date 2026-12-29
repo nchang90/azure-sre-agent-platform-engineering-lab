@@ -57,10 +57,12 @@ profile. `scripts/catalog.sh` remains in use for script-managed resources.
    an existing object needs importing. Repeat this when expanding the catalog.
    The environment gates approval-only jobs; Azure-authenticating jobs use
    the GitHub branch subject and repository-level Azure credentials.
-5. Run **Deploy SRE Agent Lab**. After infrastructure apply, the same workflow
-   creates a data-plane plan artifact and waits for separate approval before
-   applying it and finishing deployment. Inspect the plan for unexpected
-   changes or deletions. A plan-only run covers infrastructure only.
+5. Run **Deploy SRE Agent Lab**. One approval authorizes both infrastructure
+   and data-plane deployment. The workflow creates the data-plane plan after
+   infrastructure apply and applies it without another approval, so that plan
+   is not available for review at approval time. A plan-only run covers
+   infrastructure only. Use the local staged process below when the
+   data-plane plan needs review before applying.
 
    Saved Terraform plans can contain sensitive values. Restrict access to
    workflow artifacts; these plans are uploaded without additional encryption.
