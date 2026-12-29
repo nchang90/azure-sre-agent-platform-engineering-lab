@@ -32,8 +32,9 @@ case "$mode" in
       echo "has_catalog=false" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
       exit 0
     fi
-    inputs="$(mktemp "${TMPDIR:-/tmp}/sre-catalog-inputs.XXXXXXXX")"
-    trap 'rm -f "$inputs"' EXIT
+    inputs_dir="$(mktemp -d "${TMPDIR:-/tmp}/sre-catalog-inputs.XXXXXXXX")"
+    inputs="$inputs_dir/inputs.tfvars.json"
+    trap 'rm -rf "$inputs_dir"' EXIT
     env -u RUNTIME_STACK_OVERRIDE bash scripts/apply-extras.sh --data-plane-inputs "$environment" >"$inputs"
     terraform -chdir="$data_plane" plan -destroy -input=false -var-file="$inputs" -out=catalog-destroy.tfplan
     echo "has_catalog=true" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
