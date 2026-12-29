@@ -26,16 +26,7 @@ cannot verify.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    Operator["Operator"] --> Agent["SRE Agent<br/>Low access / Review mode"]
-    Task["Daily health review<br/>initially paused"] --> Investigator["Health investigator<br/>read-only tools"]
-    Agent --> Investigator
-    Investigator --> Monitor["Azure Monitor<br/>resource health"]
-    Investigator --> Connector["Log Analytics connector<br/>configured by operator"]
-    Connector --> Workspace["Lab Log Analytics workspace"]
-    Agent --> AppInsights["Application Insights<br/>agent telemetry"]
-```
+![Diagram of the S1 lab. You and a daily scheduled task use a read-only investigator to check Azure Monitor and Log Analytics, and a hook blocks Azure CLI writes.](../../images/s1-detect-triage.svg)
 
 The foundation also includes a Container Apps environment and, by default, a
 subnet and Key Vault. No application, alert-triggered incident or failure is
