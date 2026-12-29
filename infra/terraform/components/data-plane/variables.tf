@@ -7,7 +7,7 @@ variable "sreagent_data_s1_health_check" {
   description = "S1 task scope and enabled state; null excludes S1 resources and deletes them if already managed."
   type = object({
     resource_group = string
-    enabled        = optional(bool, true)
+    enabled        = optional(bool, false)
   })
   default = null
 
