@@ -28,16 +28,7 @@ must make every other change.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    You["You<br/>cause an outage"] --> App["App Service<br/>orders-api-*"]
-    App --> Alert["Azure Monitor<br/>HTTP 5xx alert"]
-    Alert --> Agent["Azure SRE Agent<br/>investigates"]
-    Agent --> Guard{"Hook:<br/>allowed change?"}
-    Guard -->|Yes| Fix["Restore the<br/>app setting"]
-    Fix --> App
-    Guard -->|No| Human["Blocked<br/>escalate to you"]
-```
+![Diagram of the S2 lab. An outage triggers an alert, the agent investigates, and a hook allows one approved change or blocks the change so that the agent escalates.](../../images/s2-autonomous-remediation.svg)
 
 Two controls limit what the agent can change:
 
