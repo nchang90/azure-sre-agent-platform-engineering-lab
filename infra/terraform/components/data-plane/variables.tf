@@ -1,6 +1,25 @@
 variable "sreagent_data_agent_resource_id" {
   type        = string
-  description = "Resource ID of an existing SRE Agent from the control-plane Terraform state."
+  description = "Resource ID of an existing SRE Agent from Terraform or azd."
+}
+
+variable "sreagent_data_catalog" {
+  description = "Optional scenario-scoped catalog for provider-managed prompts, skills and knowledge files."
+  type = object({
+    scenario                 = string
+    runtime_stack            = string
+    include_servicenow_skill = optional(bool, false)
+  })
+  default = null
+
+  validation {
+    condition = var.sreagent_data_catalog == null ? true : (
+      contains(["s1", "s2", "s3", "s4", "s5", "s6"], var.sreagent_data_catalog.scenario) &&
+      contains(["containerapps", "webapp", "aks", "none"], var.sreagent_data_catalog.runtime_stack) &&
+      (!var.sreagent_data_catalog.include_servicenow_skill || var.sreagent_data_catalog.runtime_stack == "aks")
+    )
+    error_message = "The catalog must select a supported scenario and runtime; ServiceNow tools are scoped to AKS."
+  }
 }
 
 variable "runtime_stack" {
@@ -83,6 +102,6 @@ variable "sreagent_data_knowledge_files" {
 
 variable "sreagent_data_repository_url" {
   type        = string
-  description = "Canonical HTTPS URL of the GitHub repository; null leaves it script-managed."
+  description = "Canonical HTTPS URL of the GitHub repository; null excludes it from this state."
   default     = null
 }

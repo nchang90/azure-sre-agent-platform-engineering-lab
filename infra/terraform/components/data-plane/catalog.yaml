@@ -1,0 +1,77 @@
+scenarios:
+  s1: {containerapps: default, webapp: default, aks: aks, none: default}
+  s2: {containerapps: app-containerapps, webapp: app-webapp, aks: aks, none: default}
+  s3: {containerapps: app-containerapps, webapp: app-webapp, aks: aks, none: default}
+  s4: {containerapps: s4, webapp: s4, aks: aks, none: s4}
+  s5: {containerapps: default, webapp: default, aks: aks, none: default}
+  s6: {containerapps: default, webapp: default, aks: aks, none: default}
+
+profiles:
+  disabled: {prompts: none, skills: none, knowledge: none}
+  default: {prompts: base, skills: general, knowledge: general}
+  s4: {prompts: s4, skills: general, knowledge: general}
+  aks: {prompts: aks, skills: aks, knowledge: aks}
+  app-webapp: {prompts: app, skills: app-webapp, knowledge: app}
+  app-containerapps: {prompts: app, skills: app-containerapps, knowledge: app}
+
+prompts:
+  none: []
+  base: [investigation-guidelines, safety-rules]
+  s4: [investigation-guidelines, safety-rules, s4-alert-response]
+  aks: [investigation-guidelines, safety-rules, s3-aks-incident]
+  app: [investigation-guidelines, safety-rules, s2-orders-api-runtime]
+
+skills:
+  none: []
+  general:
+    - aks-change-triage-rollback
+    - azure-cost
+    - azure-kubernetes
+    - containerapps-500-diagnostics
+    - containerapps-latency-diagnostics
+    - evidence-before-after
+    - incident-orchestrator-coordination
+    - incident-root-cause-analysis
+    - investigate-azure-alerts
+    - triage-app-errors
+  aks:
+    - aks-change-triage-rollback
+    - azure-cost
+    - azure-kubernetes
+    - evidence-before-after
+    - incident-orchestrator-coordination
+    - incident-root-cause-analysis
+    - investigate-azure-alerts
+  app-webapp:
+    - incident-orchestrator-coordination
+    - investigate-azure-alerts
+    - triage-app-errors
+  app-containerapps:
+    - incident-orchestrator-coordination
+    - investigate-azure-alerts
+    - triage-app-errors
+    - containerapps-500-diagnostics
+    - containerapps-latency-diagnostics
+
+knowledge:
+  none: []
+  general:
+    - aks-network-connectivity.md
+    - aks-pod-failures.md
+    - aks-resource-exhaustion.md
+    - github-issue-triage.md
+    - http-500-errors.md
+    - incident-report.md
+    - on-call-handoff.md
+    - orders-architecture.md
+  aks:
+    - aks-network-connectivity.md
+    - aks-pod-failures.md
+    - aks-resource-exhaustion.md
+    - incident-report.md
+    - on-call-handoff.md
+    - orders-architecture.md
+  app:
+    - http-500-errors.md
+    - orders-architecture.md
+    - incident-report.md

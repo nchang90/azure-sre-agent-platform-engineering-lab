@@ -1,94 +1,94 @@
 # SRE Agent data-plane Terraform
 
-This shared Terraform root uses `microsoft/sreagent` pinned to `0.1.2` to
-manage prompts, skills, subagents, knowledge files, and the connected
-repository. The root in `infra/terraform/components` creates each SRE Agent first. This
-root runs afterwards with that agent's resource ID and a separate state key.
-Use the same code for demo, dev, and sbox, but **never share state keys**
-between environments or with their control-plane states.
+This root uses `microsoft/sreagent` 0.1.2. The deployment workflow manages
+prompts, skills, knowledge files and the connected
+repository. Hooks, subagents, response plans and ServiceNow tools remain
+script-managed.
 
-Adoption is **manual and opt-in**. The deployment workflow does not yet run
-this root, supply its inputs, or disable overlapping script operations.
-The existing deployment continues to use `scripts/apply-extras.sh`.
+[`catalog.yaml`](catalog.yaml) maps each scenario and runtime to a catalog
+profile. `scripts/catalog.sh` remains in use for script-managed resources.
 
-Provider v0.1.2 does not expose subagent handoffs or agent mode. New Terraform
-subagents will not have the lab's configured handoffs; redeploying does not
-restore them. Hooks and response plans remain script-managed to preserve their
-settings. ServiceNow tools remain script-managed because their Python code
-contains credentials and the provider stores code in state.
+## Adopt an existing environment
 
-## Adopt an environment
-
-1. Stop deployments and other data-plane writers. Back up the current state
-   and inventory the agent's existing resources. Ensure the backend exists.
-2. Authenticate with Azure CLI locally, or configure the provider's documented
-   OIDC environment variables in automation. The identity needs data-plane
-   access. Set `TF_VAR_sreagent_data_agent_resource_id` to the existing agent's
-   ARM resource ID.
-3. Initialize the backend with a **separate key per environment**, for example:
+1. Stop deployments, destroy runs and other data-plane writers. Back up
+   state and inventory the existing resources. The agent must already exist;
+   authenticate with an identity that has data-plane access. The workflow
+   refuses to proceed while `${ENVIRONMENT}_sreagent_data.tfstate` owns
+   resources; transfer or otherwise reconcile that legacy state first.
+2. Initialize the **catalog-only** state for the target environment. Do not
+   share it with control-plane, S1 or other data-plane states:
 
    ```sh
-   terraform -chdir=infra/terraform/components/data-plane init \
-     -backend-config=../../backend/sbox.backend.tfvars \
-     -backend-config="key=sbox_sreagent_data.tfstate"
+   ENVIRONMENT=sbox
+   terraform -chdir=infra/terraform/components/data-plane init -reconfigure \
+     -backend-config="../../backend/${ENVIRONMENT}.backend.tfvars" \
+     -backend-config="key=${ENVIRONMENT}_sreagent_catalog.tfstate"
+   CATALOG_TMP_DIR="$(mktemp -d)"
+   CATALOG_VARS="$CATALOG_TMP_DIR/inputs.tfvars.json"
+   bash scripts/apply-extras.sh --data-plane-inputs "$ENVIRONMENT" >"$CATALOG_VARS"
    ```
 
-   Use distinct keys such as `demo_sreagent_data.tfstate` and
-   `dev_sreagent_data.tfstate` for the other environments. Reconfigure the
-   backend when switching environments.
-4. Configure `sreagent_data_common_prompts`, `sreagent_data_skills`,
-   `sreagent_data_subagents`, and `sreagent_data_knowledge_files` to the names
-   selected by `scripts/catalog.sh` for the environment. These are JSON arrays
-   when passed via `TF_VAR_` environment variables; all default to empty.
-   For an S2 application prompt set `TF_VAR_runtime_stack` to `containerapps`
-   or `webapp`. Set `sreagent_data_repository_url` to the canonical
-   `https://github.com/owner/repo` URL to manage the connected repository.
-   Include `servicenow-incident-update` only when its script-managed tools have
-   been configured.
-5. Import each selected resource that already exists before applying. For
-   example, with the data-plane variables set:
+   Use the same repository and ServiceNow configuration as the deployment
+   workflow so the selected catalog matches. If an object is already managed
+   in another Terraform state, transfer its ownership rather than importing
+   it into two states.
+3. Reconcile ownership and remove unselected legacy prompts and skills before
+   resuming deployment; the new state cannot remove objects it never imported.
+   Import **each existing** selected resource before applying. Examples:
 
    ```sh
-   terraform -chdir=infra/terraform/components/data-plane import \
+   terraform -chdir=infra/terraform/components/data-plane import -var-file="$CATALOG_VARS" \
      'sreagent_common_prompt.lab["investigation-guidelines"]' investigation-guidelines
-   terraform -chdir=infra/terraform/components/data-plane import \
-     'sreagent_skill.lab["azure-cost"]' azure-cost
-   terraform -chdir=infra/terraform/components/data-plane import \
-     'sreagent_subagent.lab["incident-orchestrator"]' incident-orchestrator
-   terraform -chdir=infra/terraform/components/data-plane import \
-     'sreagent_repository.lab[0]' github-repo
-   ```
-
-   Knowledge resources use the filename without `.md` as their connector name.
-   Check existing connector names first; the old upload API may have assigned
-   different names. Import matching connectors, for example:
-
-   ```sh
-   terraform -chdir=infra/terraform/components/data-plane import \
+   terraform -chdir=infra/terraform/components/data-plane import -var-file="$CATALOG_VARS" \
+     'sreagent_skill.lab["investigate-azure-alerts"]' investigate-azure-alerts
+   terraform -chdir=infra/terraform/components/data-plane import -var-file="$CATALOG_VARS" \
      'sreagent_knowledge_file.lab["incident-report.md"]' incident-report
+   terraform -chdir=infra/terraform/components/data-plane import -var-file="$CATALOG_VARS" \
+     'sreagent_repository.lab[0]' github-repo
+   rm -f "$CATALOG_VARS"
+   rmdir "$CATALOG_TMP_DIR"
    ```
 
-   Resolve differing connector names before applying to avoid duplicates. An
-   imported knowledge file is re-uploaded on its first apply. Review the
-   complete plan for unexpected changes and deletions.
-6. Apply the reviewed plan, then set the following flags to `true` for every
-   `scripts/apply-extras.sh` invocation, including automation:
+   Import only objects that exist. Check knowledge connector names first;
+   legacy uploads may have different names. Resolve mismatches before applying
+   to avoid duplicates. Imported knowledge files re-upload on first apply.
+4. Configure required reviewers on the GitHub `terraform-apply` environment.
+   The workflow checks planned creations against the live agent and stops if
+   an existing object needs importing. Repeat this when expanding the catalog.
+   The environment gates approval-only jobs; Azure-authenticating jobs use
+   the GitHub branch subject and repository-level Azure credentials.
+5. Run **Deploy SRE Agent Lab**. After infrastructure apply, the same workflow
+   creates a data-plane plan artifact and waits for separate approval before
+   applying it and finishing deployment. Inspect the plan for unexpected
+   changes or deletions. A plan-only run covers infrastructure only.
 
-   ```sh
-   export SREAGENT_TERRAFORM_COMMON_PROMPTS=true
-   export SREAGENT_TERRAFORM_SKILLS=true
-   export SREAGENT_TERRAFORM_SUBAGENTS=true
-   export SREAGENT_TERRAFORM_KNOWLEDGE=true
-   export SREAGENT_TERRAFORM_REPOSITORY=true
-   ```
+   Saved Terraform plans can contain sensitive values. Restrict access to
+   workflow artifacts; these plans are uploaded without additional encryption.
 
-   Set a flag only after its resources have been adopted. Configure or disable
-   the scheduled deployment workflow before resuming it: it does not set these
-   flags or apply this root. **Every subsequent plan must receive the adopted
-   inputs**; omitting an input defaults it to empty and plans to delete the
-   corresponding managed resources. Import existing resources newly entering
-   scope before applying scope changes.
+For local deployment, run `scripts/deploy.sh --infrastructure-only ENVIRONMENT`
+with a reviewed infrastructure plan, then `scripts/deploy.sh --data-plane-plan
+ENVIRONMENT`. Review and apply the resulting `catalog.tfplan` from the
+data-plane root, then run `scripts/deploy.sh --finish ENVIRONMENT`. The finish
+step stops if the catalog has drift. Direct `apply-extras.sh` calls only
+register the remaining script-managed resources; apply the catalog first and
+specify the environment. If subagents were separately managed by Terraform,
+reconcile their ownership before allowing the script to manage them.
 
-The scheduled destroy workflow also does not manage this data-plane state.
-Before destroying an adopted agent, disable that workflow and deliberately
-reconcile its data-plane resources and state while the agent is still available.
+Stop older scripts and other writers from changing Terraform-managed resources.
+The destroy workflow plans the catalog and infrastructure separately. Review
+both artifacts and approve the `terraform-apply` environment; it applies the
+catalog destroy first and checks that its state is empty before destroying
+infrastructure. Configure environment protection to require approval, including
+for scheduled runs. Unexpected catalog resources and nonempty legacy state
+block both stages. Other independently managed states must be reconciled
+separately before destroying their agent.
+
+## S1 and provider limitations
+
+The [S1 lab](../../../../scenarios/s1-detect-triage/README.md) uses azd and
+Bicep rather than this Terraform catalog. Manage any existing Terraform-owned
+resources separately.
+
+Provider 0.1.2 does not model subagent handoffs or agent mode. ServiceNow
+tools remain script-managed because their Python code contains credentials and
+Terraform stores it in state.
