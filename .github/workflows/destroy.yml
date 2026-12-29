@@ -132,5 +132,19 @@ jobs:
       - name: Terraform init
         run: terraform -chdir=infra/terraform/components init -lockfile=readonly -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
 
+      - name: Download catalog destroy plan
+        if: needs.plan.outputs.has_catalog == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.catalog_artifact_name }}
+          path: infra/terraform/components/data-plane
+
+      - name: Destroy catalog
+        if: needs.plan.outputs.has_catalog == 'true'
+        run: bash scripts/destroy-catalog.sh apply "$ENVIRONMENT"
+
+      - name: Verify catalog is empty
+        run: bash scripts/destroy-catalog.sh check "$ENVIRONMENT"
+
       - name: Apply destroy plan
         run: terraform -chdir=infra/terraform/components apply tfdestroy
