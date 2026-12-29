@@ -84,9 +84,8 @@ separately before destroying their agent.
 ## S1 and provider limitations
 
 The [S1 lab](../../../../scenarios/s1-detect-triage/README.md) uses azd and
-Bicep; its post-provision hook configures the S1 task and guard without this
-Terraform state. Stop and reconcile any previous Terraform ownership before
-using that hook.
+Bicep rather than this Terraform catalog. Manage any existing Terraform-owned
+resources separately.
 
 Provider 0.1.2 does not model subagent handoffs or agent mode. ServiceNow
 tools remain script-managed because their Python code contains credentials and
