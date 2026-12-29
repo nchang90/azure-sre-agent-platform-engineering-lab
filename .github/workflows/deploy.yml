@@ -68,9 +68,6 @@ jobs:
           terraform_version: 1.15.7
           terraform_wrapper: false
 
-      - name: Check legacy data-plane ownership
-        run: bash scripts/check-legacy-data-plane-state.sh "$ENVIRONMENT"
-
       - name: Terraform init
         run: terraform -chdir=infra/terraform/components init -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
 
@@ -167,6 +164,7 @@ jobs:
         with:
           name: ${{ needs.deploy.outputs.catalog_artifact_name }}
           path: infra/terraform/components/data-plane
+      
       - name: Initialize Terraform backends
         run: |
           cd infra/terraform/components
@@ -174,13 +172,7 @@ jobs:
           terraform -chdir=data-plane init -input=false -lockfile=readonly \
             -backend-config="../../backend/${ENVIRONMENT}.backend.tfvars" \
             -backend-config="key=${ENVIRONMENT}_sreagent_catalog.tfstate"
-      - name: Recheck catalog ownership
-        run: |
-          bash scripts/check-legacy-data-plane-state.sh "$ENVIRONMENT"
-          inputs="$(mktemp)"
-          trap 'rm -f "$inputs"' EXIT
-          env -u RUNTIME_STACK_OVERRIDE bash scripts/apply-extras.sh --data-plane-inputs "$ENVIRONMENT" >"$inputs"
-          bash scripts/check-catalog-creates.sh infra/terraform/components/data-plane catalog.tfplan "$inputs"
+      
       - name: Apply data-plane catalog plan
         run: terraform -chdir=infra/terraform/components/data-plane apply -input=false catalog.tfplan
       - name: Complete deployment

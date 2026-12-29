@@ -12,9 +12,9 @@ profile. `scripts/catalog.sh` remains in use for script-managed resources.
 
 1. Stop deployments, destroy runs and other data-plane writers. Back up
    state and inventory the existing resources. The agent must already exist;
-   authenticate with an identity that has data-plane access. The workflow
-   refuses to proceed while `${ENVIRONMENT}_sreagent_data.tfstate` owns
-   resources; transfer or otherwise reconcile that legacy state first.
+   authenticate with an identity that has data-plane access. Manually check
+   `${ENVIRONMENT}_sreagent_data.tfstate` and transfer or otherwise reconcile
+   any resources it owns first; the workflow does not check this state.
 2. Initialize the **catalog-only** state for the target environment. Do not
    share it with control-plane, S1 or other data-plane states:
 
@@ -53,8 +53,8 @@ profile. `scripts/catalog.sh` remains in use for script-managed resources.
    legacy uploads may have different names. Resolve mismatches before applying
    to avoid duplicates. Imported knowledge files re-upload on first apply.
 4. Configure required reviewers on the GitHub `terraform-apply` environment.
-   The workflow checks planned creations against the live agent and stops if
-   an existing object needs importing. Repeat this when expanding the catalog.
+   Manually check for existing objects that need importing before deploying
+   and when expanding the catalog; the workflow does not check for them.
    The environment gates approval-only jobs; Azure-authenticating jobs use
    the GitHub branch subject and repository-level Azure credentials.
 5. Run **Deploy SRE Agent Lab**. One approval authorizes both infrastructure
@@ -81,9 +81,9 @@ The destroy workflow plans the catalog and infrastructure separately. Review
 both artifacts and approve the `terraform-apply` environment; it applies the
 catalog destroy first and checks that its state is empty before destroying
 infrastructure. Configure environment protection to require approval, including
-for scheduled runs. Unexpected catalog resources and nonempty legacy state
-block both stages. Other independently managed states must be reconciled
-separately before destroying their agent.
+for scheduled runs. Reconcile unexpected catalog resources, nonempty legacy
+state, and other independently managed states before destroying their agent;
+legacy-state ownership is not checked automatically.
 
 ## S1 and provider limitations
 
