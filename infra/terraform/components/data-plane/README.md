@@ -30,7 +30,9 @@ profile. `scripts/catalog.sh` remains in use for script-managed resources.
    workflow so the selected catalog matches. If an object is already managed
    in another Terraform state, transfer its ownership rather than importing
    it into two states.
-3. Import **each existing** selected resource before applying. Examples:
+3. Reconcile ownership and remove unselected legacy prompts and skills before
+   resuming deployment; the new state cannot remove objects it never imported.
+   Import **each existing** selected resource before applying. Examples:
 
    ```sh
    terraform -chdir=infra/terraform/components/data-plane import -var-file="$CATALOG_VARS" \
