@@ -8,11 +8,10 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
-
 import yaml
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 READ_TOOLS = {
     "RunAzCliReadCommands", "QueryAppInsightsUsingAppId",
     "QueryLogAnalyticsByWorkspaceId", "SearchMemory",
@@ -148,6 +147,7 @@ class AgentClient:
 
 
 def reconcile(client, resources):
+    """Create missing resources and verify them; never overwrite different resources."""
     existing = {}
     for kind, desired in resources:
         actual = client.request("GET", kind, desired)

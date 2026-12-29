@@ -22,4 +22,4 @@ hooks:
     run: python3 -c "import yaml"
   postprovision:
     shell: sh
-    run: python3 scripts/s1-postprovision.py
+    run: python3 scenarios/s1-detect-triage/postprovision.py
