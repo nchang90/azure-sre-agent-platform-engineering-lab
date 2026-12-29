@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -110,6 +111,46 @@ fi
         self.assertIn("has_catalog=true", (self.directory / "outputs").read_text())
         self.assertEqual(run("apply", FAKE_STATE=managed).returncode, 0)
         self.assertIn("apply -input=false catalog-destroy.tfplan", (self.directory / "calls").read_text())
+
+
+class WorkflowSafetyTests(unittest.TestCase):
+    def job(self, workflow, name):
+        source = (ROOT / ".github" / "workflows" / workflow).read_text()
+        match = re.search(rf"(?ms)^  {name}:\n(.*?)(?=^  [a-z_]+:\n|\Z)", source)
+        self.assertIsNotNone(match, f"Missing job: {name}")
+        return match.group(1)
+
+    def test_approval_gates_are_separate_from_azure_jobs(self):
+        for workflow, gate, apply_job, dependencies in (
+            ("deploy.yml", "approve_infrastructure", "deploy", "[plan, approve_infrastructure]"),
+            ("deploy.yml", "approve_catalog", "data_plane_apply", "[deploy, approve_catalog]"),
+            ("destroy.yml", "approve_destroy", "destroy", "[plan, approve_destroy]"),
+        ):
+            with self.subTest(gate=gate):
+                approval = self.job(workflow, gate)
+                apply = self.job(workflow, apply_job)
+                self.assertIn("environment: terraform-apply", approval)
+                self.assertIn("permissions: {}", approval)
+                self.assertNotIn("azure/login", approval)
+                self.assertNotIn("environment: terraform-apply", apply)
+                self.assertIn("azure/login", apply)
+                self.assertIn(f"needs: {dependencies}", apply)
+
+    def test_catalog_downloads_use_producer_attempt(self):
+        for workflow, producer, consumer in (
+            ("deploy.yml", "deploy", "data_plane_apply"),
+            ("destroy.yml", "plan", "destroy"),
+        ):
+            with self.subTest(workflow=workflow):
+                source = self.job(workflow, producer)
+                destination = self.job(workflow, consumer)
+                output = re.search(r"(?m)^      catalog_artifact_name: (.+)$", source)
+                self.assertIsNotNone(output)
+                self.assertIn(f"name: {output.group(1)}", source)
+                self.assertIn(
+                    f"name: ${{{{ needs.{producer}.outputs.catalog_artifact_name }}}}",
+                    destination,
+                )
 
 
 if __name__ == "__main__":

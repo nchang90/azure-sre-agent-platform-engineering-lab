@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       artifact_name: terraform-destroy-plan-${{ github.run_id }}-${{ github.run_attempt }}
+      catalog_artifact_name: catalog-destroy-plan-${{ github.run_id }}-${{ github.run_attempt }}
       has_catalog: ${{ steps.catalog.outputs.has_catalog }}
     env: &terraform_env
       ENVIRONMENT: ${{ inputs.environment || 'sbox' }}
@@ -96,10 +97,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  destroy:
+  approve_destroy:
     needs: plan
     runs-on: ubuntu-latest
     environment: terraform-apply
+    permissions: {}
+    steps:
+      - run: echo "Destroy plans approved."
+
+  destroy:
+    needs: [plan, approve_destroy]
+    runs-on: ubuntu-latest
     env: *terraform_env
     steps:
       - name: Checkout repository
@@ -131,7 +139,7 @@ jobs:
         if: needs.plan.outputs.has_catalog == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: catalog-destroy-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.plan.outputs.catalog_artifact_name }}
           path: infra/terraform/components/data-plane
 
       - name: Destroy catalog

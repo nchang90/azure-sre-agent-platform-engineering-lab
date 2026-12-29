@@ -55,6 +55,8 @@ profile. `scripts/catalog.sh` remains in use for script-managed resources.
 4. Configure required reviewers on the GitHub `terraform-apply` environment.
    The workflow checks planned creations against the live agent and stops if
    an existing object needs importing. Repeat this when expanding the catalog.
+   The environment gates approval-only jobs; Azure-authenticating jobs use
+   the GitHub branch subject and repository-level Azure credentials.
 5. Run **Deploy SRE Agent Lab**. After infrastructure apply, the same workflow
    creates a data-plane plan artifact and waits for separate approval before
    applying it and finishing deployment. Inspect the plan for unexpected
