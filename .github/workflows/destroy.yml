@@ -29,8 +29,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       artifact_name: terraform-destroy-plan-${{ github.run_id }}-${{ github.run_attempt }}
-      catalog_artifact_name: catalog-destroy-plan-${{ github.run_id }}-${{ github.run_attempt }}
-      has_catalog: ${{ steps.catalog.outputs.has_catalog }}
     env: &terraform_env
       ENVIRONMENT: ${{ inputs.environment || 'sbox' }}
       ARM_USE_OIDC: "true"
@@ -66,21 +64,8 @@ jobs:
       - name: Terraform init
         run: terraform -chdir=infra/terraform/components init -backend-config=../backend/${{ env.ENVIRONMENT }}.backend.tfvars
 
-      - name: Plan catalog destruction
-        id: catalog
-        run: bash scripts/destroy-catalog.sh plan "$ENVIRONMENT"
-
       - name: Terraform destroy plan
         run: terraform -chdir=infra/terraform/components plan -destroy -refresh=false -out=tfdestroy -var-file=../environments/${{ env.ENVIRONMENT }}.tfvars
-
-      - name: Upload catalog destroy plan
-        if: steps.catalog.outputs.has_catalog == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: catalog-destroy-plan-${{ github.run_id }}-${{ github.run_attempt }}
-          path: infra/terraform/components/data-plane/catalog-destroy.tfplan
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Upload Terraform plan
         uses: actions/upload-artifact@v4

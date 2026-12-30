@@ -77,13 +77,13 @@ specify the environment. If subagents were separately managed by Terraform,
 reconcile their ownership before allowing the script to manage them.
 
 Stop older scripts and other writers from changing Terraform-managed resources.
-The destroy workflow plans the catalog and infrastructure separately. Review
-both artifacts and approve the `terraform-apply` environment; it applies the
-catalog destroy first and checks that its state is empty before destroying
-infrastructure. Configure environment protection to require approval, including
-for scheduled runs. Reconcile unexpected catalog resources, nonempty legacy
-state, and other independently managed states before destroying their agent;
-legacy-state ownership is not checked automatically.
+The destroy workflow plans and destroys infrastructure only; it does not
+destroy the catalog or update `${ENVIRONMENT}_sreagent_catalog.tfstate`. After
+destroying an agent, check that state for stale entries before redeploying.
+Configure environment protection on `terraform-apply` to require approval,
+including for scheduled runs. Reconcile nonempty legacy state and other
+independently managed states before destroying their agent; state ownership is
+not checked automatically.
 
 ## S1 and provider limitations
 
